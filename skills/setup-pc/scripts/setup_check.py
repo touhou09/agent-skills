@@ -232,7 +232,7 @@ def check_orca(settings, run=run, environ=os.environ):
                         f"update-config 로 env 의 {TITLE_OFF} 제거"))
     if not environ.get("ORCA_TERMINAL_HANDLE"):
         return rows + [row("info", "Orca Run 바인딩", "Orca 터미널 밖 (알림 없음)", "오케스트레이터는 Orca 터미널에서 띄운다")]
-    rc, out = run(["orca", "orchestration", "run-current", "--json"])
+    rc, out = run(["orca", "orchestration", "run-current", "--full", "--json"])
     try:
         bound = (json.loads(out).get("result") or {}).get("run")
     except ValueError:

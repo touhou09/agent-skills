@@ -44,6 +44,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prog  # noqa: E402  ledger arithmetic lives there; never re-derive cap or main state here
 import fleet  # noqa: E402
+import orca_settings  # noqa: E402
 import selfcheck  # noqa: E402
 import skill_usage  # noqa: E402
 import token_usage  # noqa: E402
@@ -61,8 +62,9 @@ SOURCES = ("tracker", "stages", "github", "orca")
 NOTE_KINDS = ("risk", "digest", "decision")
 SERIES_DAYS = 30  # charts cover the program from its start, up to this far back
 SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
-# A team key may start with a digit (94S-135) but has a letter, so a date (2026-09) is not a ticket.
-TICKET_RE = re.compile(r"\b((?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}-\d+)\b")
+# A team key may start with a digit (94S-135) but has a letter, so a date (2026-09) is not a ticket. Upper case, it
+# may have more than one part (TEAM-ENG-3); in a lowercase branch name, fix-abc-12 is still abc-12.
+TICKET_RE = re.compile(r"\b((?:[A-Z0-9]*[A-Z][A-Z0-9]*-)*(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}-\d+)\b")
 STATE_ORDER = {"started": 0, "unstarted": 1, "triage": 2, "backlog": 3, "completed": 4, "canceled": 5}
 
 
@@ -279,7 +281,7 @@ def fetch_prs(cfg):
 
 
 def orca_result(*args):
-    out = sh(["orca", "orchestration", *args, "--json"])
+    out = sh(["orca", *orca_settings.full(["orchestration", *args]), "--json"])
     if isinstance(out, dict) and out.get("ok") is False:
         raise SourceError(json.dumps(out.get("error"))[:300])
     return out.get("result", out) if isinstance(out, dict) else {}

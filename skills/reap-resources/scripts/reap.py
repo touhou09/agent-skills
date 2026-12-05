@@ -948,7 +948,7 @@ def automation_workspaces(res):
 def orca_workers(state=None):
     rows, cursor = [], None
     for _ in range(50):
-        res = orca_json("orchestration", "worker-list", "--limit", "100",
+        res = orca_json("orchestration", "worker-list", "--full", "--limit", "100",
                         *(["--terminal-state", state] if state else []), *(["--cursor", cursor] if cursor else []))
         if not res:
             return None  # a partial list could miss a retained row and count a user's worktree as made
