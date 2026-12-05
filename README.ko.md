@@ -89,6 +89,21 @@ https://github.com/JeongJaeSoon/agent-skills 의 Claude Code 플러그인을 설
 - 「현황 보고해줘」라고 하면 `brief`가 돈다. Claude Code에 내장 `/brief`가 있어서 직접 부를 때는 `/agent-skills:brief`다.
 - Orca 안에서 `claude --agent agent-skills:orchestrator --name orchestrator`로 최상위 세션을 띄우고 모든 세션을 맡긴다. 오케스트레이터가 프로젝트마다 리드 세션을 띄우고, 리드가 워커를 돌린다.
 
+## Gemini CLI
+
+Gemini CLI의 [Agent Skills](https://geminicli.com/docs/cli/skills/) 기능은 이 저장소의 `SKILL.md` 폴더를 사용자 스킬로 읽을 수 있다. 이 체크아웃에서 다음 명령을 실행하면 `~/.gemini/skills`에 스킬별 심볼릭 링크를 만든다. Gemini 설정 파일은 바꾸지 않고, 같은 이름의 기존 파일도 덮어쓰지 않는다.
+
+```bash
+python3 scripts/gemini_skills.py link
+python3 scripts/gemini_skills.py status
+```
+
+링크는 체크아웃의 변경을 바로 따라간다. 이 체크아웃을 가리키는 링크만 지우려면 `python3 scripts/gemini_skills.py unlink`를 실행한다. Gemini CLI 인증을 설정한 뒤 `gemini skills list`로 발견 여부를 확인한다.
+
+Orca에서는 `orca agent launch --agent gemini`로 Gemini 에이전트를 시작하며, Orca에 설정된 Gemini 실행 인자를 사용한다. Orca CLI에는 일반 `--model <id>` 옵션이 있지만, 현재 문서만으로는 이 옵션이 Gemini 모델을 선택하는지 확인할 수 없어 실행별 재정의는 검증되지 않았다. 한 세션의 모델을 확실히 지정하려면 `gemini --model <model-id>`를 쓴다. 옵션을 생략하면 설정된 기본값을 유지한다. 지원 모델과 선택 우선순위는 [Gemini 모델 설정 안내](https://geminicli.com/docs/cli/model-routing/)를 참고한다. Orca의 기본 Agent Permissions 모드는 Gemini 실행 시 `--yolo`를 넣으며, 해당 에이전트의 인자를 직접 설정하면 달라질 수 있다. 이 설정 작업은 Orca 권한 설정을 변경하지 않는다. 실행 기본값은 [Orca 지원 에이전트 안내](https://orca.dev/docs/agents/supported)를 참고한다.
+
+이 설정은 스킬 폴더를 보이게 할 뿐, 플러그인의 Claude 전용 에이전트 정의·명령·hook을 Gemini로 가져오지는 않는다. Claude 전용 도구나 설정에 의존하는 스킬은 필요한 기능이 없으면 그대로 실행할 수 없다. 이 도구는 Orca 생명주기 상태 hook을 설치하지 않으므로 `orca agent hooks status`로 별도 확인한다.
+
 ## 사람이 결정권을 쥐는 지점
 
 - **내 설정.** `setup-pc`, `tune-automode`, `skills-config`는 diff와 `!` 줄만 만들고, 실행은 사람이 한다. 이 동작은 바꿀 수 없다.
@@ -142,7 +157,7 @@ pstack 묶음은 Lauren Tan의 [pstack](https://github.com/cursor/plugins)(MIT)�
 CI가 없다. 변경을 보내기 전에 테스트 파일을 모두 돌린다.
 
 ```bash
-for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
+for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_gemini_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
 bash scripts/pstack-sync-test.sh
 ```
 

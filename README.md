@@ -89,6 +89,21 @@ Skills fire on their own when the situation in their description comes up. You c
 - "Give me a status report" runs `brief`. Claude Code has a built-in `/brief`, so call this one directly as `/agent-skills:brief`.
 - In Orca, start a top-level session with `claude --agent agent-skills:orchestrator --name orchestrator` and ask it to take over every session. The orchestrator hands each project to a lead session, and each lead runs its workers.
 
+## Gemini CLI
+
+Gemini CLI's [Agent Skills](https://geminicli.com/docs/cli/skills/) feature can discover these `SKILL.md` folders as user skills. From this checkout, link them into `~/.gemini/skills` without changing Gemini's settings or replacing existing skills:
+
+```bash
+python3 scripts/gemini_skills.py link
+python3 scripts/gemini_skills.py status
+```
+
+The links follow this checkout as it changes. To remove only the links created for this checkout, run `python3 scripts/gemini_skills.py unlink`. After configuring Gemini CLI authentication, check discovery with `gemini skills list`.
+
+Launch a Gemini agent in Orca with `orca agent launch --agent gemini`; it uses the launch arguments configured for Gemini in Orca. Orca's CLI has a generic `--model <id>` option, but the available docs do not establish whether it selects a model for Gemini, so that per-launch override is unverified here. For a confirmed one-session model choice, use `gemini --model <model-id>`; omit the flag to keep the configured default. The [Gemini model selection docs](https://geminicli.com/docs/cli/model-routing/) describe supported choices and precedence. Orca's default Agent Permissions mode pre-fills `--yolo` for Gemini unless you configure custom arguments for that agent; this setup leaves Orca's permission settings unchanged. See [Orca's supported agents](https://orca.dev/docs/agents/supported) for its launch defaults.
+
+This makes the skill folders visible; it does not import this plugin's Claude-specific agent definitions, commands, or hooks. Skills that depend on Claude-specific tools or settings still need those capabilities. This helper does not install Orca lifecycle status hooks; check those separately with `orca agent hooks status`.
+
 ## Where you stay in charge
 
 - **Your settings.** `setup-pc`, `tune-automode` and `skills-config` produce a diff and a `!` command. You run it. This cannot be turned off.
@@ -140,7 +155,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setting up a checkout and the rules f
 There is no CI. Run every test file before sending a change:
 
 ```bash
-for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
+for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_gemini_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
 bash scripts/pstack-sync-test.sh
 ```
 

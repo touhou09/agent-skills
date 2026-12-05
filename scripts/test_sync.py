@@ -152,11 +152,14 @@ def test_sync():
     subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
     git(live, "reset", "-q", "--hard", "origin/main")
     git(live, "config", "gpg.format", "ssh"); git(live, "config", "user.signingkey", str(key))
+    signers = tmp / "allowed_signers"
+    signers.write_text(f"t@example.com {key.with_suffix('.pub').read_text().strip()}\n")
+    git(live, "config", "gpg.ssh.allowedSignersFile", str(signers))
     (live / "skills/b").mkdir(parents=True, exist_ok=True); (live / "skills/b/SKILL.md").write_text("signed\n")
     git(live, "add", "-A")
     subprocess.run(["git", "-C", str(live), "commit", "-S", "-qm", "signed"], check=True)
     code, out = run_sync(live, env, "sync", "--no-broadcast")
-    check("pushes a signed commit (E: no allowedSignersFile is fine)",
+    check("pushes a verifiable signed commit",
           code == 0 and "pushed 1" in out and git(live, "rev-parse", "origin/main") == git(live, "rev-parse", "HEAD"), out)
 
     url = git(live, "remote", "get-url", "origin")

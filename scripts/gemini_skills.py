@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Link this checkout's skills into Gemini CLI's user skill directory."""
+
+import argparse
+import pathlib
+import sys
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+DEFAULT_SOURCE = ROOT / "skills"
+DEFAULT_TARGET = pathlib.Path.home() / ".gemini" / "skills"
+
+
+def skills_in(source, allow_empty=False):
+    source = pathlib.Path(source).expanduser().resolve()
+    if not source.is_dir():
+        raise ValueError(f"skill source is not a directory: {source}")
+    skills = []
+    for folder in sorted(source.iterdir(), key=lambda path: path.name):
+        if folder.is_dir() and (folder / "SKILL.md").is_file():
+            skills.append((folder.name, folder.resolve()))
+    if not skills and not allow_empty:
+        raise ValueError(f"no skill folders with SKILL.md found in: {source}")
+    return skills
+
+
+def inspect_links(skills, target, action):
+    target = pathlib.Path(target).expanduser()
+    plan = []
+    conflicts = []
+    for name, source in skills:
+        entry = target / name
+        if entry.is_symlink():
+            if entry.resolve(strict=False) == source:
+                state = "already-linked" if action == "link" else "would-unlink"
+            else:
+                state = "conflict"
+                conflicts.append(name)
+        elif entry.exists():
+            state = "conflict"
+            conflicts.append(name)
+        else:
+            state = "would-link" if action == "link" else "missing"
+        plan.append((name, source, entry, state))
+    return plan, conflicts
+
+
+def link(skills, target, dry_run=False):
+    plan, conflicts = inspect_links(skills, target, "link")
+    for name, _source, _entry, state in plan:
+        print(f"{state} {name}")
+    if conflicts:
+        return 1
+    if dry_run:
+        return 0
+
+    target = pathlib.Path(target).expanduser()
+    created = []
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        for _name, source, entry, state in plan:
+            if state == "would-link":
+                entry.symlink_to(source, target_is_directory=True)
+                created.append(entry)
+                print(f"linked {entry.name}")
+            elif state == "already-linked":
+                print(f"already-linked {entry.name}")
+    except OSError as error:
+        for entry in reversed(created):
+            try:
+                entry.unlink()
+            except OSError:
+                pass
+        print(f"could not link skills: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def unlink(skills, target, dry_run=False, source_root=None):
+    plan, conflicts = inspect_links(skills, target, "unlink")
+    if source_root is None and skills:
+        source_root = skills[0][1].parent
+    elif source_root is not None:
+        source_root = pathlib.Path(source_root).expanduser().resolve()
+    current_names = {name for name, _source in skills}
+    stale_links = []
+    target = pathlib.Path(target).expanduser()
+    if source_root is not None and target.is_dir():
+        for entry in sorted(target.iterdir(), key=lambda path: path.name):
+            if entry.name in current_names or not entry.is_symlink():
+                continue
+            try:
+                resolved = entry.resolve(strict=False)
+            except (OSError, RuntimeError):
+                continue
+            if resolved.parent != source_root or entry.name != resolved.name:
+                continue
+            if not resolved.exists() or (resolved.is_dir() and (resolved / "SKILL.md").is_file()):
+                stale_links.append(entry)
+    for name, _source, _entry, state in plan:
+        print(f"{state} {name}")
+    for entry in stale_links:
+        print(f"would-unlink-stale {entry.name}")
+    if conflicts:
+        return 1
+    if dry_run:
+        return 0
+
+    for _name, _source, entry, state in plan:
+        if state == "would-unlink":
+            try:
+                entry.unlink()
+            except OSError as error:
+                print(f"could not unlink {entry.name}: {error}", file=sys.stderr)
+                return 1
+            print(f"unlinked {entry.name}")
+    for entry in stale_links:
+        try:
+            entry.unlink()
+        except OSError as error:
+            print(f"could not unlink stale link {entry.name}: {error}", file=sys.stderr)
+            return 1
+        print(f"unlinked stale {entry.name}")
+    return 0
+
+
+def status(skills, target):
+    plan, conflicts = inspect_links(skills, target, "link")
+    for name, _source, _entry, state in plan:
+        display = "linked" if state == "already-linked" else "missing" if state == "would-link" else state
+        print(f"{display} {name}")
+    return 1 if conflicts else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("link", "unlink", "status"))
+    parser.add_argument("--source", default=str(DEFAULT_SOURCE), help="directory containing skill folders")
+    parser.add_argument("--target", default=str(DEFAULT_TARGET), help="Gemini CLI skills directory")
+    parser.add_argument("--dry-run", action="store_true", help="show changes without writing")
+    args = parser.parse_args(argv)
+
+    try:
+        skills = skills_in(args.source, allow_empty=args.action == "unlink")
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+    if args.action == "link":
+        return link(skills, args.target, args.dry_run)
+    if args.action == "unlink":
+        return unlink(skills, args.target, args.dry_run, args.source)
+    return status(skills, args.target)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

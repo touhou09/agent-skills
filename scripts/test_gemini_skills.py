@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Tests for the reversible Gemini CLI skill-link helper."""
+
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+SCRIPT = pathlib.Path(__file__).with_name("gemini_skills.py")
+
+
+class GeminiSkillsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = pathlib.Path(self.temp.name)
+        self.source = self.root / "checkout" / "skills"
+        self.target = self.root / "home" / ".gemini" / "skills"
+        self.source.mkdir(parents=True)
+        for name in ("alpha", "beta"):
+            folder = self.source / name
+            folder.mkdir()
+            (folder / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: Synthetic test skill.\n---\n",
+                encoding="utf-8",
+            )
+        (self.source / "not-a-skill").mkdir()
+        (self.source / "README.md").write_text("not a skill\n", encoding="utf-8")
+
+    def run_helper(self, action, *options):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                action,
+                "--source",
+                str(self.source),
+                "--target",
+                str(self.target),
+                *options,
+            ],
+            capture_output=True,
+            text=True,
+        )
+
+    def test_dry_run_reports_links_without_writing(self):
+        result = self.run_helper("link", "--dry-run")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would-link alpha", result.stdout)
+        self.assertIn("would-link beta", result.stdout)
+        self.assertFalse(self.target.exists())
+
+    def test_link_is_live_idempotent_and_leaves_settings_untouched(self):
+        settings = self.target.parent / "settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('{"custom":{"keep":true}}\n', encoding="utf-8")
+
+        first = self.run_helper("link")
+        second = self.run_helper("link")
+
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertIn("linked alpha", first.stdout)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("already-linked alpha", second.stdout)
+        for name in ("alpha", "beta"):
+            link = self.target / name
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), (self.source / name).resolve())
+        (self.source / "alpha" / "SKILL.md").write_text("updated\n", encoding="utf-8")
+        self.assertEqual((self.target / "alpha" / "SKILL.md").read_text(encoding="utf-8"), "updated\n")
+        self.assertEqual(settings.read_text(encoding="utf-8"), '{"custom":{"keep":true}}\n')
+        self.assertFalse((self.target / "not-a-skill").exists())
+
+    def test_status_is_read_only_and_distinguishes_missing_links(self):
+        result = self.run_helper("status")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("missing alpha", result.stdout)
+        self.assertFalse(self.target.exists())
+
+    def test_collision_aborts_without_overwriting_or_partial_links(self):
+        self.target.mkdir(parents=True)
+        collision = self.target / "alpha"
+        collision.mkdir()
+        marker = collision / "keep.txt"
+        marker.write_text("keep\n", encoding="utf-8")
+
+        result = self.run_helper("link")
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("conflict alpha", result.stdout)
+        self.assertEqual(marker.read_text(encoding="utf-8"), "keep\n")
+        self.assertFalse((self.target / "beta").exists())
+
+    def test_unlink_removes_only_links_to_the_selected_source(self):
+        linked = self.run_helper("link")
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        unrelated = self.target / "custom"
+        unrelated.mkdir()
+        marker = unrelated / "keep.txt"
+        marker.write_text("keep\n", encoding="utf-8")
+
+        result = self.run_helper("unlink")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unlinked alpha", result.stdout)
+        self.assertFalse((self.target / "alpha").is_symlink())
+        self.assertFalse((self.target / "beta").is_symlink())
+        self.assertEqual(marker.read_text(encoding="utf-8"), "keep\n")
+
+    def test_unlink_removes_stale_links_after_source_skills_are_deleted(self):
+        linked = self.run_helper("link")
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        readme_link = self.target / "README.md"
+        readme_link.symlink_to(self.source / "README.md")
+        non_skill_link = self.target / "not-a-skill"
+        non_skill_link.symlink_to(self.source / "not-a-skill", target_is_directory=True)
+        for folder in self.source.iterdir():
+            if folder.is_dir() and (folder / "SKILL.md").is_file():
+                for path in folder.iterdir():
+                    path.unlink()
+                folder.rmdir()
+
+        result = self.run_helper("unlink")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unlinked stale alpha", result.stdout)
+        self.assertIn("unlinked stale beta", result.stdout)
+        self.assertFalse((self.target / "alpha").is_symlink())
+        self.assertFalse((self.target / "beta").is_symlink())
+        self.assertTrue(readme_link.is_symlink())
+        self.assertEqual(readme_link.resolve(), (self.source / "README.md").resolve())
+        self.assertTrue(non_skill_link.is_symlink())
+        self.assertEqual(non_skill_link.resolve(), (self.source / "not-a-skill").resolve())
+
+
+if __name__ == "__main__":
+    unittest.main()
