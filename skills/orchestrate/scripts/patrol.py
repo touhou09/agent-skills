@@ -37,6 +37,7 @@ import contextlib, datetime as dt, fcntl, hashlib, json, os, pathlib, re, signal
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import card_watch, dash, fleet, prog
+import orca_settings
 
 STATE = pathlib.Path(os.environ.get("AGENT_SKILLS_STATE") or "~/.local/state/agent-skills").expanduser()
 LOG = STATE / "patrol.jsonl"
@@ -73,7 +74,7 @@ def orca_all(*args):
     """An Orca listing over every Run: with this terminal's handle set, worker-list scopes to its bound Run. Run from
     the checkout: outside a git directory (launchd starts in /) Orca was seen binding the list to one Run anyway."""
     env = {**os.environ, "ORCA_TERMINAL_HANDLE": ""}
-    p = subprocess.run(["orca", *args, "--json"], capture_output=True, text=True, env=env, timeout=30,
+    p = subprocess.run(["orca", *orca_settings.full(args), "--json"], capture_output=True, text=True, env=env, timeout=30,
                        cwd=REAP_SCRIPTS.parents[2])
     out = json.loads(p.stdout or "{}")
     if p.returncode or not isinstance(out, dict) or out.get("ok") is False:

@@ -449,7 +449,7 @@ def orca_run():
     if not shutil.which("orca") or not os.environ.get("ORCA_TERMINAL_HANDLE"):
         print("orca    not in an Orca terminal; bind the orchestrator's terminal later (orchestrate, \"Your Run\")")
         return
-    rc, out = sh(["orca", "orchestration", "run-current", "--json"])
+    rc, out = sh(["orca", "orchestration", "run-current", "--full", "--json"])
     try:
         bound = (json.loads(out).get("result") or {}).get("run")
     except ValueError:

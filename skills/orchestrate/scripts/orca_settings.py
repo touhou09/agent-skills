@@ -18,10 +18,20 @@ DEFAULTS = {"nestedWorkerMaxDepth": 1, "orchestrationHeartbeatsEnabled": True,
             "orchestrationHeartbeatIntervalMinutes": 5, "orchestrationChatErrorEscalationEnabled": True}
 LEAD_AS_WORKER_DEPTH = 3
 LEAD_AS_CARD_DEPTH = 2
+# Orca 1.4.271 answers these reads with a concise view: a worker without projection, resource or
+# agentTerminalHandle, a task without spec or created_at, run-current without run. --full is the record read here.
+FULL_VIEWS = {"check", "gate-list", "inbox", "run-current", "run-list", "run-show", "task-list", "worker-list", "worker-show"}
 # Orca's Settings → Orchestration labels, English UI then Korean UI, so the human finds the control in either.
 LABELS = {"nestedWorkerMaxDepth": "Nested worker depth (하위 에이전트 최대 생성 단계)",
           "orchestrationHeartbeatsEnabled": "Worker heartbeats (워커 하트비트)",
           "orchestrationChatErrorEscalationEnabled": "Chat error escalation (채팅 오류 알림)"}
+
+
+def full(args):
+    """An `orca` argv with --full added when it is an orchestration read."""
+    args = list(args)
+    return [*args, "--full"] if args[:1] == ["orchestration"] and args[1:2] and args[1] in FULL_VIEWS \
+        and "--full" not in args else args
 
 
 def data_dir():
@@ -96,7 +106,7 @@ def binding():
     if not os.environ.get("ORCA_TERMINAL_HANDLE"):
         return "unknown"
     try:
-        p = subprocess.run([os.environ.get("SKILLS_SYNC_ORCA", "orca"), "orchestration", "run-current", "--json"],
+        p = subprocess.run([os.environ.get("SKILLS_SYNC_ORCA", "orca"), "orchestration", "run-current", "--full", "--json"],
                            capture_output=True, text=True, timeout=30)
         return (json.loads(p.stdout).get("result") or {}).get("run") if not p.returncode else "unknown"
     except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
@@ -112,7 +122,7 @@ def own_dispatch(orca=None, failed=None):
         try:
             p = subprocess.run([orca or os.environ.get("SKILLS_SYNC_ORCA", "orca"), "orchestration", "worker-list",
                                 "--terminal-state", "active", "--limit", "100", *(["--cursor", cursor] if cursor else []),
-                                "--json"], capture_output=True, text=True, timeout=30)
+                                "--full", "--json"], capture_output=True, text=True, timeout=30)
             if p.returncode:
                 return failed
             res = json.loads(p.stdout).get("result") or {}

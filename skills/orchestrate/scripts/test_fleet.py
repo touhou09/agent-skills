@@ -652,14 +652,14 @@ bound = ["run_new"]
 def orca_call(*a):
     if a[:2] == ("orchestration", "run-current"):
         assert a[a.index("--from") + 1] == "term_coord", a
-        return {"runId": bound[0]}
+        return {"run": {"id": bound[0]}}
     posts.append(a)
     return {}
 
 
 def lost_reply(*a):
     if a[:2] == ("orchestration", "run-current"):
-        return {"runId": bound[0]}
+        return {"run": {"id": bound[0]}}
     posts.append(a)
     raise fleet.SourceError('orchestrationRequestId req_0FAKE: {"code":"connection_closed"}')
 
@@ -698,7 +698,7 @@ fleet.DECISION_UNDO_S = 0
 
 def cli_timeout(*a):
     if a[:2] == ("orchestration", "run-current"):
-        return {"runId": bound[0]}
+        return {"run": {"id": bound[0]}}
     posts.append(a)
     raise fleet.SourceError("orca timed out after 30s")
 

@@ -191,6 +191,8 @@ Tickets come from the tracker adapter (use-tracker/scripts/tracker.py), never fr
 """
 import contextlib, datetime as dt, fcntl, fnmatch, hashlib, heapq, json, os, pathlib, re, shlex, signal, subprocess, sys, tempfile, time
 
+import orca_settings
+
 TRACKER = pathlib.Path(__file__).resolve().parents[2] / "use-tracker" / "scripts" / "tracker.py"
 HOME = pathlib.Path(os.environ.get("PROGRAMS_HOME", "~/.claude/programs")).expanduser()
 # Read only: the human changes it through the script skills-config emits, never an orch command.
@@ -220,7 +222,7 @@ def run(cmd, check=True):
 
 
 def orca_json(*args):
-    out = json.loads(run(["orca", *args, "--json"]).stdout)
+    out = json.loads(run(["orca", *orca_settings.full(args), "--json"]).stdout)
     if not out.get("ok", True):
         sys.exit(f"orca {' '.join(args[:2])}: {json.dumps(out.get('error'))[:400]}")
     return out.get("result", out)
@@ -485,7 +487,7 @@ def live_units(events, dispatches, orca_tickets=None):
     return len({find(t) for t in live})
 
 
-TICKET_ID = re.compile(r"\b[A-Z0-9]*[A-Z][A-Z0-9]*-\d+\b")  # 94S-12, ENG-3
+TICKET_ID = re.compile(r"\b(?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]+-)+\d+\b")  # 94S-12, ENG-3, TEAM-ENG-3
 
 
 def ticket_of(task):
@@ -541,7 +543,7 @@ def landed_but_open(events, workers, tasks, worktrees, issues_by_id=None):
 
 def run_tasks(run_id):
     """The Run's tasks this program owns (orca_settings.scope_tasks)."""
-    r = run(["orca", "orchestration", "task-list", "--run", run_id, "--json"], check=False)
+    r = run(["orca", "orchestration", "task-list", "--run", run_id, "--full", "--json"], check=False)
     try:
         out = json.loads(r.stdout)
     except ValueError:

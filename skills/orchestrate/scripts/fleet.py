@@ -18,6 +18,8 @@ directory), and is masked when shown.
 """
 import collections, concurrent.futures, contextlib, datetime as dt, fcntl, glob, hashlib, io, json, os, pathlib, re, shlex, subprocess, sys, tempfile, threading, time
 
+import orca_settings
+
 ORCA_EVERY = 10          # worktree ps, terminal list, inbox: three local calls, ~0.5 s together
 INBOX_LIMIT = 2000       # every message Orca keeps: at 100, heartbeats pushed unanswered questions out of view
 RUNS_EVERY = 120         # runs, workers, tasks, gates
@@ -187,7 +189,7 @@ def run_json(cmd, timeout=30):
 
 
 def orca(*args, timeout=30):
-    out = run_json(["orca", *args, "--json"], timeout)
+    out = run_json(["orca", *orca_settings.full(args), "--json"], timeout)
     if isinstance(out, dict) and out.get("ok") is False:
         err = json.dumps(out.get("error"))
         # A send whose reply was lost names its request deep in a long error; a replay needs it, so it goes first.
@@ -2566,7 +2568,7 @@ def mail_decision(d, handle, runs, call=None):
     box = d.get("mail_to")  # a replay repeats the first request's arguments, or Orca refuses it (request_mismatch)
     if not box:
         try:  # the binding as Orca has it now; run-list's coordinator handle can be stale
-            bound = call("orchestration", "run-current", "--from", handle).get("runId")
+            bound = (call("orchestration", "run-current", "--from", handle).get("run") or {}).get("id")
             box = f"run:{bound}" if bound else decision_mailbox(handle, {"workers": (runs or {}).get("workers")})
         except SourceError:
             box = decision_mailbox(handle, runs or {})
