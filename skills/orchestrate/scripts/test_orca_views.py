@@ -2,7 +2,7 @@
 
 A fake `orca` on PATH answers like 1.4.271: the concise view without --full, the full record with it. The shapes
 are Orca's as captured from 1.4.271; every value is made up. Run: python3 test_orca_views.py"""
-import contextlib, importlib.util, io, json, os, pathlib, sys, tempfile
+import contextlib, importlib.util, io, json, os, pathlib, sys, tempfile, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -132,6 +132,10 @@ assert dash.TICKET_RE.search("LIVE-ACME-226 fix").group(1) == "LIVE-ACME-226"
 assert dash.TICKET_RE.search("fix-abc-12").group(1) == "abc-12"
 assert dash.TICKET_RE.search("ABC-1-K2").group(1) == "ABC-1"
 assert not dash.TICKET_RE.search("2026-09")
+# Hyphenated words with no number at the end take linear time, not exponential backtracking.
+slow = time.monotonic()
+assert not prog.TICKET_ID.search("ABCDEF-" * 40 + "END") and not dash.TICKET_RE.search("ABCDEF-" * 40 + "END")
+assert time.monotonic() - slow < 1, time.monotonic() - slow
 
 # run-current: the bound run's id (result.run.id); own_dispatch matches this terminal (agentTerminalHandle).
 assert orca_settings.binding()["id"] == RUN

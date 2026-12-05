@@ -64,7 +64,7 @@ SERIES_DAYS = 30  # charts cover the program from its start, up to this far back
 SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 # A team key may start with a digit (94S-135) but has a letter, so a date (2026-09) is not a ticket. Upper case, it
 # may have more than one part (TEAM-ENG-3); in a lowercase branch name, fix-abc-12 is still abc-12.
-TICKET_RE = re.compile(r"\b((?:[A-Z0-9]*[A-Z][A-Z0-9]*-)*(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}-\d+)\b")
+TICKET_RE = re.compile(r"\b((?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]+-)*(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,10}-\d+)\b")
 STATE_ORDER = {"started": 0, "unstarted": 1, "triage": 2, "backlog": 3, "completed": 4, "canceled": 5}
 
 

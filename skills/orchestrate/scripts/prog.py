@@ -487,7 +487,7 @@ def live_units(events, dispatches, orca_tickets=None):
     return len({find(t) for t in live})
 
 
-TICKET_ID = re.compile(r"\b(?:[A-Z0-9]*[A-Z][A-Z0-9]*-)+\d+\b")  # 94S-12, ENG-3, TEAM-ENG-3
+TICKET_ID = re.compile(r"\b(?:(?=[A-Z0-9]*[A-Z])[A-Z0-9]+-)+\d+\b")  # 94S-12, ENG-3, TEAM-ENG-3
 
 
 def ticket_of(task):
