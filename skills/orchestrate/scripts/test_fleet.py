@@ -1665,7 +1665,15 @@ fleet.write_atomic(state_dir / "board.json", json.dumps({"rows": {"x": {"id": "x
                                                         "later": [{"title": "t", "trigger": "acme/tools#7 머지"}]}))
 assert fleet.board_prs() == {"acme/tools#8", "acme/tools#7"}, fleet.board_prs()
 assert next(p for p in pr_tick(viewed=True)["prs"] if p["number"] == 8)["state"] == "CLOSED"
+# A row whose PR is not owner/repo#N (a bare "31" written before board set refused it) is skipped and named in the
+# source's warning: the other rows' PRs are still read, and the tick does not fail.
+fleet.write_atomic(state_dir / "board.json", json.dumps({"rows": {"x": {"id": "x", "pr": "acme/tools#8"},
+                                                                  "bad": {"id": "bad", "pr": "31"}}}))
+assert next(p for p in pr_tick(viewed=True)["prs"] if p["number"] == 8)["state"] == "CLOSED"
+assert f.sources["github"]["ok"] is True and "31" in f.sources["github"]["warning"], f.sources["github"]
 (state_dir / "board.json").unlink()
+pr_tick(viewed=True)
+assert f.sources["github"]["warning"] is None, f.sources["github"]
 # Nor while a program's ledger names it: the stage table reads a landed PR's branch from here once its card is gone.
 prog_dir = root / "no-programs" / "p1"
 prog_dir.mkdir(parents=True)
