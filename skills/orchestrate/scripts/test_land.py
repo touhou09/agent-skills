@@ -19,7 +19,14 @@ elif verb == ["gate-list"]:
         sys.exit("orca: gate-list failed")
     res = {"gates": st.get("gates", [])}
 elif verb == ["task-update"]:
+    if st.get("fenced"):  # Orca 1.4.271 refuses a caller bound to another Run's dispatch
+        print(json.dumps({"ok": False, "error": {"code": "consumer_fenced",
+                          "message": "This caller is bound to Run run_w, not Run run_x. Nothing changed."}}))
+        sys.exit(1)
     st["task_updates"] = st.get("task_updates", []) + [sys.argv[1:]]
+    for t in st.get("tasks", []):
+        if t["id"] == sys.argv[sys.argv.index("--id") + 1]:
+            t["status"] = sys.argv[sys.argv.index("--status") + 1]
 json.dump(st, open(path, "w"))
 print(json.dumps({"ok": True, "result": res}))
 '''
@@ -774,5 +781,27 @@ assert prog(env, "gate", "t", "--pr", "74")[0] == 0
 resolve(d, "hold")
 code, out = prog(env, "land", "t", "--pr", "75")
 assert code == 1 and "#74" in out and "'hold'" in out, out
+
+# A worker lands a gated PR, and Orca refuses it the update of the lead-owned Land task (consumer_fenced): land says
+# so, names the task and who closes it, and the lead's next `orch status` closes it.
+d, env = setup({"76": pr(76)})
+verdict(d, 76, "T-76")
+assert prog(env, "gate", "t", "--pr", "76")[0] == 0
+resolve(d, "land")
+st = json.loads((d / "state.json").read_text())
+st.update(fenced=True, tasks=[{"id": "task_g", "status": "ready", "title": "Land #76", "deps": []}])
+(d / "state.json").write_text(json.dumps(st))
+code, out = prog(env, "land", "t", "--pr", "76")
+assert code == 0 and "landed #76" in out, out
+assert "task_g" in out and "consumer_fenced" in out and "lead" in out, out
+st = json.loads((d / "state.json").read_text())
+assert "task_updates" not in st and st["tasks"][0]["status"] == "ready", st
+del st["fenced"]
+(d / "state.json").write_text(json.dumps(st))
+code, out = prog(env, "status", "t")
+st = json.loads((d / "state.json").read_text())
+assert st["tasks"][0]["status"] == "completed" and "Land #76" in out, out
+code, out = prog(env, "status", "t")  # closed once: the next status neither updates nor reports it again
+assert len(json.loads((d / "state.json").read_text())["task_updates"]) == 1 and "Land #76" not in out, out
 
 print("prog.py land against fake gh: all pass")
