@@ -89,6 +89,23 @@ https://github.com/JeongJaeSoon/agent-skills の Claude Code プラグインを�
 - 「状況を報告して」と頼むと `brief` が動きます。Claude Code には組み込みの `/brief` があるので、直接呼ぶときは `/agent-skills:brief` です。
 - Orca の中で `claude --agent agent-skills:orchestrator --name orchestrator` を実行して最上位セッションを立て、全セッションの管理を頼みます。オーケストレーターはプロジェクトごとにリードのセッションを立て、リードがワーカーを動かします。
 
+## Antigravity CLI
+
+個人の Google アカウントでは、Gemini CLI の後継として Antigravity CLI（`agy`）を使います。Agent Skills はそのまま使えます（[移行ガイド](https://antigravity.google/docs/cli/gcli-migration/)）。CLI はいくつかのフォルダーに加えて `~/.gemini/skills/` からも[スキル](https://antigravity.google/docs/skills/)を読み込みます。このチェックアウトから次を実行すると、このリポジトリのスキルをそこへリンクします。`agy` の設定は変更せず、同名の既存スキルも上書きしません。
+
+```bash
+python3 scripts/agy_skills.py link
+python3 scripts/agy_skills.py status
+```
+
+リンク先はチェックアウトの更新に追随します。このチェックアウトを指すリンクだけを削除するには `python3 scripts/agy_skills.py unlink` を実行します。`agy` では `/skills` で読み込まれたスキルを確認でき、`/skills reload` で実行中のセッションに変更を反映できます。CLI では、`~/.gemini/skills/` のスキルが同名のワークスペースのスキルや `~/.gemini/config/` のスキルより優先されます。Antigravity App はこのフォルダーを読みません（[カスタマイズの検出](https://antigravity.google/docs/customization-discovery/)）。
+
+セッションや一回の実行で使うモデルは `--model <id>` で選びます。アカウントで使える ID は `agy models` で一覧できます（[モデル](https://antigravity.google/docs/models/)）。ヘッドレスモード（`agy -p`）では、不明なモデル ID を指定すると別のモデルに切り替えずに失敗します（[ヘッドレスモード](https://antigravity.google/docs/cli/headless/)）。
+
+Orca では `orca agent launch --agent antigravity` で起動し、`--model <id>` を付けるとモデルを選べます。Orca 1.4.271 は `--model` をそのまま `agy` に渡し、ターンが終わるとエージェントを完了として表示しました。hook やウィンドウタイトルは必要ありませんでした。同じ起動で Orca は `--dangerously-skip-permissions` も付けました。このオプションはすべてのツール要求を確認なしで承認します（[CLI リファレンス](https://antigravity.google/docs/cli/reference/)）。このセットアップは Orca の権限設定を変更しません。
+
+このツールはスキルフォルダーを見えるようにするだけで、プラグインの Claude 専用エージェント定義・コマンド・hook は取り込みません。Claude 専用のツールや設定に依存するスキルは、必要な機能がなければそのまま実行できません。`agy` は一回のファイル読み込みで最大 800 行または 45 KiB までしか返さないため、`skills/orchestrate/SKILL.md` のように大きな `SKILL.md` は複数回に分けて読む必要があります。
+
 ## 人が決定権を持つ地点
 
 - **自分の設定。** `setup-pc`、`tune-automode`、`skills-config` は diff と `!` の行を作るだけで、実行するのは人です。この動作は変えられません。
@@ -140,7 +157,7 @@ pstack グループは Lauren Tan の [pstack](https://github.com/cursor/plugins
 CI はありません。変更を送る前に、全テストファイルを実行します。
 
 ```bash
-for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
+for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_agy_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
 bash scripts/pstack-sync-test.sh
 ```
 
