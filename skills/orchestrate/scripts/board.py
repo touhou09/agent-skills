@@ -563,7 +563,7 @@ def fleet_rows(state, leads, board_rows):
         # A lead reads as its session name (as in the sidebar), a card as the task it was dispatched with.
         title = s.get("name") if kind == "lead" else card_title(s)
         rows[rid] = {"id": rid, "kind": kind, "title": one_line(title or rid), "status": status, "next": one_line(nxt),
-                     "session": s.get("id"),
+                     "session": s.get("id"), **({"run": s["run"]} if kind == "lead" and s.get("run") else {}),
                      # a lead's digest links its cards' PRs, which are the cards' rows
                      "pr": pr_of.get(s.get("id")) or (rep.get("pr") if kind != "lead" else None),
                      "reported_at": max(filter(None, (s.get("last_activity"), rep.get("at"))), default=None), "parent": parent,
@@ -633,24 +633,26 @@ def refresh(now, limit_min):
 
 def lead_gates(leads):
     """([(question, lead, created_at, the task it unblocks)] for the pending Orca gates on the open leads' Runs, [the
-    leads whose gates could not be read]). Read at each render: a gate resolved since leaves at once."""
-    out, unread = [], []
+    leads whose gates could not be read]). leads is [(name, run)]; a Run two leads name is read once. Read at each
+    render: a gate resolved since leaves at once."""
+    out, unread, read_ = [], [], set()
     # ponytail: serial reads under one budget, inside the dashboard renderer's 30 s; a cache when leads grow many.
     end = time.monotonic() + GATE_BUDGET_S
-    for name, lead in leads.items():
-        if not lead.get("run") or lead.get("closed_at"):
+    for name, run in leads:
+        if not run or run in read_:
             continue
+        read_.add(run)
         left = end - time.monotonic()
         try:
             if left < 1:
                 raise fleet.SourceError("no time left")
-            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", lead["run"], timeout=left).get("gates")
+            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", run, timeout=left).get("gates")
                        or [] if g.get("status") in ("pending", "open")]
         except fleet.SourceError:
             unread.append(name)
             continue
         try:  # without the task names the gates still show, each unblocking its lead
-            tasks = pending and fleet.orca("orchestration", "task-list", "--run", lead["run"],
+            tasks = pending and fleet.orca("orchestration", "task-list", "--run", run,
                                            timeout=max(1, end - time.monotonic())).get("tasks") or []
         except fleet.SourceError:
             tasks = []
@@ -1049,7 +1051,10 @@ def render(scope="top-level", channel="terminal", now=None, headline=None, skipp
         facts.append(collected)
     if gh_warn := (((state or {}).get("sources") or {}).get("github") or {}).get("warning"):
         facts.append(f"PR 수집 경고: {one_line(gh_warn, 160)}")
-    gates, unread = lead_gates({n: l for n, l in store["leads"].items() if n in rows})
+    # The board's leads, then the ones fill derived from the fleet (a session that declares the lead role and
+    # coordinates its own Run), which is how most leads appear.
+    gates, unread = lead_gates([(n, l.get("run")) for n, l in store["leads"].items() if n in rows and not l.get("closed_at")]
+                               + [(r["title"], r.get("run")) for r in rows.values() if r["kind"] == "lead" and r["id"].startswith("fleet:")])
     if unread:
         facts.append(f"리드 게이트 읽기 실패: {', '.join(unread)}")
     stage_line = stages.pointer(*stages.current(stages.table(state), now, limits["stage_idle_d"] * 86400, state), tg)

@@ -198,6 +198,17 @@ def gates(*full):
 
 
 gates(GATE)
+# A lead the fleet derives (its session declares the role and coordinates its own Run) is on no board list: its Run's
+# gates show all the same, named by its session, read once.
+FLEET_LEAD = {"id": "repo-1::/tmp/cards/lead", "kind": "orchestration", "name": "lead one", "run": RUN, "phase": "working",
+              "parent": None, "gh_repo": "acme/app", "terminals": [{"handle": "term_lead"}]}
+(tmp / "fleet").mkdir(parents=True, exist_ok=True)
+(tmp / "fleet" / "state.json").write_text(json.dumps({"generated_at": "2026-12-04T12:00:00Z", "sessions": [FLEET_LEAD]}))
+calls = len(LOG.read_text().splitlines())
+text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"), fill=True)["text"]
+assert "- 게이트: Land PR #5: ACME-ENG-12? · lead one · 7h 전부터 → ACME-ENG-12 fix the thing" in text.splitlines(), text
+assert sum(a[:2] == ["orchestration", "gate-list"] for a in map(json.loads, LOG.read_text().splitlines()[calls:])) == 1
+(tmp / "fleet" / "state.json").unlink()
 board.lead_add("lead-a", "term_lead", "acme/app", run=RUN)
 text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
 assert "- 게이트: Land PR #5: ACME-ENG-12? · lead-a · 7h 전부터 → ACME-ENG-12 fix the thing" in text.splitlines(), text
