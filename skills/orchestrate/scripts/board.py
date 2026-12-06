@@ -12,7 +12,7 @@ Only finished work folds: a ✅ row a day after its merge, a stage row finished 
 render() is the one implementation of the brief skill's report rules (sections, sub-task rows, the
 same-reviewer fold, next steps under 진행 중 and 보류, bold for changed rows); test_board.py pins its output.
 """
-import datetime as dt, difflib, fcntl, json, os, pathlib, re, shutil, sys
+import datetime as dt, difflib, fcntl, json, os, pathlib, re, shutil, sys, time
 
 import fleet
 import acks
@@ -33,6 +33,7 @@ WORST = ("blocked", "owner", "waiting", "check", "held", "moving")
 OWNER_NAMES = ("오너", "owner")
 COLS = 78
 LIMITS = {"row_min": 90, "pr_warn_min": 30, "pr_stale_min": 120, "state_min": 5, "done_fold_h": 24, "stage_idle_d": 7}  # overridden by the dashboard config's "board" key
+GATE_BUDGET_S = 10  # every lead's gate reads together: the dashboard kills a render at 30 s
 DONE_KEEP_S = 7 * 86400  # a finished lead stays this long with its rows, then leaves the board
 HEADER = ["", "리드/Phase", "PR", "진행", "세션"]
 PR_LEGEND = (("❗", "사람이 풀 것"), ("✓", "머지 가능"), ("CI✗", "CI 실패"), ("CI…", "CI 진행"), ("?", "PR 상태 없음"))
@@ -634,16 +635,25 @@ def lead_gates(leads):
     """([(question, lead, created_at, the task it unblocks)] for the pending Orca gates on the open leads' Runs, [the
     leads whose gates could not be read]). Read at each render: a gate resolved since leaves at once."""
     out, unread = [], []
+    # ponytail: serial reads under one budget, inside the dashboard renderer's 30 s; a cache when leads grow many.
+    end = time.monotonic() + GATE_BUDGET_S
     for name, lead in leads.items():
         if not lead.get("run") or lead.get("closed_at"):
             continue
+        left = end - time.monotonic()
         try:
-            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", lead["run"]).get("gates") or []
-                       if g.get("status") in ("pending", "open")]
-            tasks = pending and fleet.orca("orchestration", "task-list", "--run", lead["run"]).get("tasks") or []
+            if left < 1:
+                raise fleet.SourceError("no time left")
+            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", lead["run"], timeout=left).get("gates")
+                       or [] if g.get("status") in ("pending", "open")]
         except fleet.SourceError:
             unread.append(name)
             continue
+        try:  # without the task names the gates still show, each unblocking its lead
+            tasks = pending and fleet.orca("orchestration", "task-list", "--run", lead["run"],
+                                           timeout=max(1, end - time.monotonic())).get("tasks") or []
+        except fleet.SourceError:
+            tasks = []
         title = {t.get("id"): t.get("display_name") or t.get("task_title") for t in tasks}
         out += [(one_line(g.get("question"), 160), name, fleet.gate_at(g.get("created_at")),
                  one_line(title.get(g.get("task_id"))) or name) for g in pending]

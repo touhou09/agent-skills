@@ -202,6 +202,12 @@ board.lead_add("lead-a", "term_lead", "acme/app", run=RUN)
 text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
 assert "- 게이트: Land PR #5: ACME-ENG-12? · lead-a · 7h 전부터 → ACME-ENG-12 fix the thing" in text.splitlines(), text
 assert "— 없음" not in text, text
+# task-list failing costs the line its task name, not the gate: the lead stands in for what it unblocks.
+saved_tasks = VIEWS.pop("task-list")
+gates(GATE)
+text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
+assert "- 게이트: Land PR #5: ACME-ENG-12? · lead-a · 7h 전부터 → lead-a" in text.splitlines(), text
+VIEWS["task-list"] = saved_tasks
 gates({**GATE, "status": "resolved", "resolution": "land", "resolved_at": "2026-12-04 11:00:00"})
 text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
 assert "게이트" not in text and "🙋 **지금 오너가 할 일** — 없음" in text, text
