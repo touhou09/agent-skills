@@ -881,7 +881,7 @@ def build_sessions(fast, runs, cfg, declared=()):
         elif sid in coord_of_run.values():
             s["kind"] = "orchestration"
             s["parent"] = dispatcher(sid) or orca_parent(s) or root
-            s["run"] = next(rid for rid, wt in coord_of_run.items() if wt == sid)
+            s["run"] = s["coordinates"] = next(rid for rid, wt in coord_of_run.items() if wt == sid)
         elif w and dispatcher(sid):
             s["parent"] = dispatcher(sid)
             if role_of.get(sid) == "lead":

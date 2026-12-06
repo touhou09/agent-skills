@@ -633,24 +633,26 @@ def refresh(now, limit_min):
 
 def lead_gates(leads):
     """([(question, lead, created_at, the task it unblocks)] for the pending Orca gates on the open leads' Runs, [the
-    leads whose gates could not be read]). Read at each render: a gate resolved since leaves at once."""
-    out, unread = [], []
+    leads whose gates could not be read]). leads is [(name, run)]; a Run two leads name is read once. Read at each
+    render: a gate resolved since leaves at once."""
+    out, unread, read_ = [], [], set()
     # ponytail: serial reads under one budget, inside the dashboard renderer's 30 s; a cache when leads grow many.
     end = time.monotonic() + GATE_BUDGET_S
-    for name, lead in leads.items():
-        if not lead.get("run") or lead.get("closed_at"):
+    for name, run in leads:
+        if not run or run in read_:
             continue
+        read_.add(run)
         left = end - time.monotonic()
         try:
             if left < 1:
                 raise fleet.SourceError("no time left")
-            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", lead["run"], timeout=left).get("gates")
+            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", run, timeout=left).get("gates")
                        or [] if g.get("status") in ("pending", "open")]
         except fleet.SourceError:
             unread.append(name)
             continue
         try:  # without the task names the gates still show, each unblocking its lead
-            tasks = pending and fleet.orca("orchestration", "task-list", "--run", lead["run"],
+            tasks = pending and fleet.orca("orchestration", "task-list", "--run", run,
                                            timeout=max(1, end - time.monotonic())).get("tasks") or []
         except fleet.SourceError:
             tasks = []
@@ -1049,7 +1051,13 @@ def render(scope="top-level", channel="terminal", now=None, headline=None, skipp
         facts.append(collected)
     if gh_warn := (((state or {}).get("sources") or {}).get("github") or {}).get("warning"):
         facts.append(f"PR 수집 경고: {one_line(gh_warn, 160)}")
-    gates, unread = lead_gates({n: l for n, l in store["leads"].items() if n in rows})
+    def lead_run(r):
+        """The Run whose gates are this lead row's: the one `board lead add --run` gave, else the one its session
+        coordinates. A lead started with worker-start shares its dispatcher's Run and can open no gate there."""
+        lead = store["leads"].get(r["id"]) or {}
+        return None if lead.get("closed_at") else lead.get("run") or (sessions.get(session_of(r)) or {}).get("coordinates")
+
+    gates, unread = lead_gates([(r["title"], lead_run(r)) for r in rows.values() if r["kind"] == "lead"])
     if unread:
         facts.append(f"리드 게이트 읽기 실패: {', '.join(unread)}")
     stage_line = stages.pointer(*stages.current(stages.table(state), now, limits["stage_idle_d"] * 86400, state), tg)
