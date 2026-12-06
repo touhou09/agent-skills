@@ -803,5 +803,8 @@ st = json.loads((d / "state.json").read_text())
 assert st["tasks"][0]["status"] == "completed" and "Land #76" in out, out
 code, out = prog(env, "status", "t")  # closed once: the next status neither updates nor reports it again
 assert len(json.loads((d / "state.json").read_text())["task_updates"]) == 1 and "Land #76" not in out, out
+# Only land writes gate_close_failed: a hand-written one would lack the task the lead's close reads.
+code, out = prog(env, "record", "t", "gate_close_failed", "--pr", "76")
+assert code == 1 and "written only by" in out, out
 
 print("prog.py land against fake gh: all pass")

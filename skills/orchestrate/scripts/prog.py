@@ -1475,7 +1475,7 @@ def next_move(cfg, events, tnow, *, tickets_done, live, human, order, leftover=0
 
 OWNED = {"approved": "land, gate", "gate_opened": "gate", "landed": "land, landed", "land_check": "land",
          "land_failed": "land", "ready": "land-check", "lane": "land", "yield": "land",
-         "lock_acquired": "land", "lock_released": "land", "dep": "dep", "config": "set", "visual": "visual"}
+         "lock_acquired": "land", "lock_released": "land", "gate_close_failed": "land", "dep": "dep", "config": "set", "visual": "visual"}
 
 
 # land_failed, main_red and failed verdicts are already in the ledger; a signal records what only the lead sees.
