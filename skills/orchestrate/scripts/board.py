@@ -563,7 +563,7 @@ def fleet_rows(state, leads, board_rows):
         # A lead reads as its session name (as in the sidebar), a card as the task it was dispatched with.
         title = s.get("name") if kind == "lead" else card_title(s)
         rows[rid] = {"id": rid, "kind": kind, "title": one_line(title or rid), "status": status, "next": one_line(nxt),
-                     "session": s.get("id"), **({"run": s["run"]} if kind == "lead" and s.get("run") else {}),
+                     "session": s.get("id"), **({"run": s["coordinates"]} if kind == "lead" and s.get("coordinates") else {}),
                      # a lead's digest links its cards' PRs, which are the cards' rows
                      "pr": pr_of.get(s.get("id")) or (rep.get("pr") if kind != "lead" else None),
                      "reported_at": max(filter(None, (s.get("last_activity"), rep.get("at"))), default=None), "parent": parent,
@@ -1051,8 +1051,8 @@ def render(scope="top-level", channel="terminal", now=None, headline=None, skipp
         facts.append(collected)
     if gh_warn := (((state or {}).get("sources") or {}).get("github") or {}).get("warning"):
         facts.append(f"PR 수집 경고: {one_line(gh_warn, 160)}")
-    # The board's leads, then the ones fill derived from the fleet (a session that declares the lead role and
-    # coordinates its own Run), which is how most leads appear.
+    # The board's leads, then the ones fill derived from the fleet, which is how most leads appear. Only a lead that
+    # coordinates its Run: one started with worker-start shares its dispatcher's Run and can open no gate there.
     gates, unread = lead_gates([(n, l.get("run")) for n, l in store["leads"].items() if n in rows and not l.get("closed_at")]
                                + [(r["title"], r.get("run")) for r in rows.values() if r["kind"] == "lead" and r["id"].startswith("fleet:")])
     if unread:
