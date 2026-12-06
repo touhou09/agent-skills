@@ -77,7 +77,8 @@ def link(skills, target, dry_run=False):
 
 
 def unlink(skills, target, dry_run=False, source_root=None):
-    plan, conflicts = inspect_links(skills, target, "unlink")
+    # A conflict here is someone else's entry: leave it and still remove this checkout's links.
+    plan, _conflicts = inspect_links(skills, target, "unlink")
     if source_root is None and skills:
         source_root = skills[0][1].parent
     elif source_root is not None:
@@ -95,14 +96,13 @@ def unlink(skills, target, dry_run=False, source_root=None):
                 continue
             if resolved.parent != source_root or entry.name != resolved.name:
                 continue
-            if not resolved.exists() or (resolved.is_dir() and (resolved / "SKILL.md").is_file()):
+            # A deleted skill may leave ignored files (__pycache__) behind without its SKILL.md.
+            if not resolved.exists() or resolved.is_dir():
                 stale_links.append(entry)
     for name, _source, _entry, state in plan:
         print(f"{state} {name}")
     for entry in stale_links:
         print(f"would-unlink-stale {entry.name}")
-    if conflicts:
-        return 1
     if dry_run:
         return 0
 

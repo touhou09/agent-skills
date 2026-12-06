@@ -134,11 +134,11 @@ class AgySkillsTests(unittest.TestCase):
         readme_link.symlink_to(self.source / "README.md")
         non_skill_link = self.target / "not-a-skill"
         non_skill_link.symlink_to(self.source / "not-a-skill", target_is_directory=True)
-        for folder in self.source.iterdir():
-            if folder.is_dir() and (folder / "SKILL.md").is_file():
-                for path in folder.iterdir():
-                    path.unlink()
-                folder.rmdir()
+        (self.source / "alpha" / "SKILL.md").unlink()
+        (self.source / "alpha").rmdir()
+        # An ignored leftover keeps the deleted skill's folder on disk without its SKILL.md.
+        (self.source / "beta" / "SKILL.md").unlink()
+        (self.source / "beta" / "__pycache__").mkdir()
 
         result = self.run_helper("unlink")
 
@@ -147,10 +147,28 @@ class AgySkillsTests(unittest.TestCase):
         self.assertIn("unlinked stale beta", result.stdout)
         self.assertFalse((self.target / "alpha").is_symlink())
         self.assertFalse((self.target / "beta").is_symlink())
+        self.assertFalse(non_skill_link.is_symlink())
         self.assertTrue(readme_link.is_symlink())
         self.assertEqual(readme_link.resolve(), (self.source / "README.md").resolve())
-        self.assertTrue(non_skill_link.is_symlink())
-        self.assertEqual(non_skill_link.resolve(), (self.source / "not-a-skill").resolve())
+
+    def test_unlink_keeps_a_colliding_user_skill_and_removes_owned_links(self):
+        linked = self.run_helper("link")
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        gamma = self.source / "gamma"
+        gamma.mkdir()
+        (gamma / "SKILL.md").write_text("---\ndescription: Added later.\n---\n", encoding="utf-8")
+        user_skill = self.target / "gamma"
+        user_skill.mkdir()
+        marker = user_skill / "SKILL.md"
+        marker.write_text("user\n", encoding="utf-8")
+
+        result = self.run_helper("unlink")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("conflict gamma", result.stdout)
+        self.assertFalse((self.target / "alpha").is_symlink())
+        self.assertFalse((self.target / "beta").is_symlink())
+        self.assertEqual(marker.read_text(encoding="utf-8"), "user\n")
 
 
 if __name__ == "__main__":
