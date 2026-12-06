@@ -185,7 +185,7 @@ Usage: orch <command> <slug> [options]
 
 Store: ~/.claude/programs/<slug>/ (program.json holds identifiers only; ledger.jsonl is
 append-only). Events: spawned, ready, verdict, visual, landed, main_green, main_red, land_failed,
-admitted, parked, approved, gate_opened, stop, resume, predicate_verified, config, dep,
+admitted, parked, approved, gate_opened, gate_close_failed, stop, resume, predicate_verified, config, dep,
 land_check, yield, lane, lock_acquired, lock_released, reprioritized, signal.
 Tickets come from the tracker adapter (use-tracker/scripts/tracker.py), never from a tracker directly.
 """
@@ -1105,13 +1105,48 @@ def gate_resolution(cfg, events, pr):
 GATE_TASK = "Land #"
 
 
+def update_task(run_id, task, status):
+    """None once Orca took the update, else why it refused (a worker's caller is fenced off the lead's Task)."""
+    r = run(["orca", "orchestration", "task-update", "--id", task, "--status", status, "--run", run_id, "--json"],
+            check=False)
+    try:
+        out = json.loads(r.stdout)
+    except ValueError:
+        out = {}
+    err = out.get("error") if isinstance(out, dict) and out.get("ok") is False else None
+    if r.returncode == 0 and not err:
+        return None
+    if isinstance(err, dict):
+        return f"{err.get('code')}: {err.get('message')}"
+    return (r.stderr or r.stdout).strip()[:300] or f"exit {r.returncode}"
+
+
 def close_gate_task(p, pr, status):
     """No worker settles the lead-owned `Land #N` Task, so it would sit in `task-list --ready` for good:
-    completed when the PR lands, failed when the gate is held or the PR is closed. A new gate makes a new Task."""
+    completed when the PR lands, failed when the gate is held or the PR is closed. A new gate makes a new Task.
+    Orca refuses the update to a worker running land: `gate_close_failed` leaves it to the lead's close_gate_tasks."""
     opened = [e for e in p.events() if e["ev"] == "gate_opened" and e.get("pr") == pr]
-    if opened:
-        run(["orca", "orchestration", "task-update", "--id", opened[-1]["task"], "--status", status,
-             "--run", p.cfg["run"], "--json"], check=False)
+    if opened and (why := update_task(p.cfg["run"], opened[-1]["task"], status)):
+        p.append("gate_close_failed", pr=pr, task=opened[-1]["task"], status=status, note=why)
+        print(f"warning: Land #{pr} Task {opened[-1]['task']} is still open: Orca refused --status {status} ({why})."
+              " The lead closes it at its next orch status or orch wait.", flush=True)
+
+
+def close_gate_tasks(p, tasks=None):
+    """The lead's half of close_gate_task: close each Land Task a land could not, while Orca still lists it open."""
+    failed = {e["task"]: e for e in p.events() if e["ev"] == "gate_close_failed"}
+    if not failed:
+        return []
+    open_ = {t.get("id") for t in (run_tasks(p.cfg["run"]) if tasks is None else tasks)
+             if t.get("status") not in ("completed", "failed")}
+    lines = []
+    for task, e in failed.items():
+        if task in open_:
+            why = update_task(p.cfg["run"], task, e["status"])
+            lines.append(f"closed Land #{e['pr']} Task {task} as {e['status']}" if not why else
+                         f"LAND TASK OPEN Land #{e['pr']} Task {task}: {why}; orca orchestration task-update"
+                         f" --id {task} --status {e['status']} --run {p.cfg['run']}")
+    return lines
 
 
 def is_derived(issue):
@@ -1363,6 +1398,7 @@ def cmd_status(argv):
         lines.append(f"  LANDED-BUT-OPEN {tk} (dispatch {dispatch}): "
                      + (f"once its main CI is recorded, worker-release, close its terminals and {rm}" if active
                         else f"released, but its card is still there: {rm}"))
+    lines += [f"  {x}" for x in close_gate_tasks(p, tasks)]
     prs, files = program_files(cfg, events, rows, tasks)
     lines += [f"  {x}" for x in path_overlaps(p.slug, files, prs, cfg, rows, dep_map(events, deps), stacks)]
 
@@ -1439,7 +1475,7 @@ def next_move(cfg, events, tnow, *, tickets_done, live, human, order, leftover=0
 
 OWNED = {"approved": "land, gate", "gate_opened": "gate", "landed": "land, landed", "land_check": "land",
          "land_failed": "land", "ready": "land-check", "lane": "land", "yield": "land",
-         "lock_acquired": "land", "lock_released": "land", "dep": "dep", "config": "set", "visual": "visual"}
+         "lock_acquired": "land", "lock_released": "land", "gate_close_failed": "land", "dep": "dep", "config": "set", "visual": "visual"}
 
 
 # land_failed, main_red and failed verdicts are already in the ledger; a signal records what only the lead sees.
@@ -2579,6 +2615,8 @@ def cmd_wait(argv):
         print(line, flush=True)
     if watched := watch_lines(me, False):
         print("\n".join(watched), flush=True)
+    if gate_tasks := close_gate_tasks(p):
+        print("\n".join(gate_tasks), flush=True)
     # A gate the human resolves sends no Orca message, so the typed wait never wakes for it: read the open gates,
     # between slices of at most 120 s while one is pending. A gate opened during the wait is sliced from the next round.
     failed = set()
