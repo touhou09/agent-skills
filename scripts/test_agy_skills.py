@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for the reversible Gemini CLI skill-link helper."""
+"""Tests for the reversible Antigravity CLI skill-link helper."""
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -8,10 +9,10 @@ import tempfile
 import unittest
 
 
-SCRIPT = pathlib.Path(__file__).with_name("gemini_skills.py")
+SCRIPT = pathlib.Path(__file__).with_name("agy_skills.py")
 
 
-class GeminiSkillsTests(unittest.TestCase):
+class AgySkillsTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -44,6 +45,21 @@ class GeminiSkillsTests(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def test_default_target_is_the_antigravity_cli_user_skill_folder(self):
+        home = self.root / "home"
+        env = {**os.environ, "HOME": str(home)}
+
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "link", "--source", str(self.source)],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((home / ".gemini" / "skills" / "alpha").is_symlink())
+        self.assertFalse((home / ".gemini" / "config").exists())
 
     def test_dry_run_reports_links_without_writing(self):
         result = self.run_helper("link", "--dry-run")

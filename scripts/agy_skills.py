@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Link this checkout's skills into Gemini CLI's user skill directory."""
+"""Link this checkout's skills into the skill folder Antigravity CLI (agy) reads: ~/.gemini/skills."""
 
 import argparse
 import pathlib
@@ -136,7 +136,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("link", "unlink", "status"))
     parser.add_argument("--source", default=str(DEFAULT_SOURCE), help="directory containing skill folders")
-    parser.add_argument("--target", default=str(DEFAULT_TARGET), help="Gemini CLI skills directory")
+    parser.add_argument("--target", default=str(DEFAULT_TARGET), help="Antigravity CLI user skills directory")
     parser.add_argument("--dry-run", action="store_true", help="show changes without writing")
     args = parser.parse_args(argv)
 

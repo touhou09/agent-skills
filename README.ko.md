@@ -89,20 +89,22 @@ https://github.com/JeongJaeSoon/agent-skills 의 Claude Code 플러그인을 설
 - 「현황 보고해줘」라고 하면 `brief`가 돈다. Claude Code에 내장 `/brief`가 있어서 직접 부를 때는 `/agent-skills:brief`다.
 - Orca 안에서 `claude --agent agent-skills:orchestrator --name orchestrator`로 최상위 세션을 띄우고 모든 세션을 맡긴다. 오케스트레이터가 프로젝트마다 리드 세션을 띄우고, 리드가 워커를 돌린다.
 
-## Gemini CLI
+## Antigravity CLI
 
-Gemini CLI의 [Agent Skills](https://geminicli.com/docs/cli/skills/) 기능은 이 저장소의 `SKILL.md` 폴더를 사용자 스킬로 읽을 수 있다. 이 체크아웃에서 다음 명령을 실행하면 `~/.gemini/skills`에 스킬별 심볼릭 링크를 만든다. Gemini 설정 파일은 바꾸지 않고, 같은 이름의 기존 파일도 덮어쓰지 않는다.
+개인 Google 계정에서는 Antigravity CLI(`agy`)가 Gemini CLI를 대신하며, Agent Skills도 그대로 지원한다([이전 안내](https://antigravity.google/docs/cli/gcli-migration/)). CLI는 여러 폴더 가운데 `~/.gemini/skills/`에서도 [스킬](https://antigravity.google/docs/skills/)을 읽는다. 이 체크아웃에서 다음 명령을 실행하면 이 저장소의 스킬을 그 폴더에 링크한다. `agy` 설정은 바꾸지 않고, 같은 이름의 기존 스킬도 덮어쓰지 않는다.
 
 ```bash
-python3 scripts/gemini_skills.py link
-python3 scripts/gemini_skills.py status
+python3 scripts/agy_skills.py link
+python3 scripts/agy_skills.py status
 ```
 
-링크는 체크아웃의 변경을 바로 따라간다. 이 체크아웃을 가리키는 링크만 지우려면 `python3 scripts/gemini_skills.py unlink`를 실행한다. Gemini CLI 인증을 설정한 뒤 `gemini skills list`로 발견 여부를 확인한다.
+링크는 체크아웃의 변경을 바로 따라간다. 이 체크아웃을 가리키는 링크만 지우려면 `python3 scripts/agy_skills.py unlink`를 실행한다. `agy`에서 `/skills`는 읽어 들인 스킬을 보여 주고, `/skills reload`는 실행 중인 세션에 변경을 반영한다. CLI에서는 `~/.gemini/skills/`의 스킬이 같은 이름의 워크스페이스 스킬이나 `~/.gemini/config/` 스킬보다 우선한다. Antigravity App은 이 폴더를 읽지 않는다([커스터마이즈 탐색](https://antigravity.google/docs/customization-discovery/)).
 
-Orca에서는 `orca agent launch --agent gemini`로 Gemini 에이전트를 시작하며, Orca에 설정된 Gemini 실행 인자를 사용한다. Orca CLI에는 일반 `--model <id>` 옵션이 있지만, 현재 문서만으로는 이 옵션이 Gemini 모델을 선택하는지 확인할 수 없어 실행별 재정의는 검증되지 않았다. 한 세션의 모델을 확실히 지정하려면 `gemini --model <model-id>`를 쓴다. 옵션을 생략하면 설정된 기본값을 유지한다. 지원 모델과 선택 우선순위는 [Gemini 모델 설정 안내](https://geminicli.com/docs/cli/model-routing/)를 참고한다. Orca의 기본 Agent Permissions 모드는 Gemini 실행 시 `--yolo`를 넣으며, 해당 에이전트의 인자를 직접 설정하면 달라질 수 있다. 이 설정 작업은 Orca 권한 설정을 변경하지 않는다. 실행 기본값은 [Orca 지원 에이전트 안내](https://orca.dev/docs/agents/supported)를 참고한다.
+세션 하나나 실행 하나의 모델은 `--model <id>`로 고른다. 계정에서 쓸 수 있는 ID는 `agy models`가 보여 준다([모델](https://antigravity.google/docs/models/)). 헤드리스 모드(`agy -p`)에서는 모르는 모델 ID를 주면 다른 모델로 바꾸지 않고 실패한다([헤드리스 모드](https://antigravity.google/docs/cli/headless/)).
 
-이 설정은 스킬 폴더를 보이게 할 뿐, 플러그인의 Claude 전용 에이전트 정의·명령·hook을 Gemini로 가져오지는 않는다. Claude 전용 도구나 설정에 의존하는 스킬은 필요한 기능이 없으면 그대로 실행할 수 없다. 이 도구는 Orca 생명주기 상태 hook을 설치하지 않으므로 `orca agent hooks status`로 별도 확인한다.
+Orca에서는 `orca agent launch --agent antigravity`로 시작하고, 모델은 `--model <id>`를 붙여 고른다. Orca 1.4.271은 `--model`을 `agy`에 그대로 넘겼고, 턴이 끝나자 에이전트를 완료로 표시했다. 이때 hook이나 창 제목은 필요하지 않았다. 같은 실행에서 Orca는 `--dangerously-skip-permissions`도 붙였다. 이 옵션은 모든 도구 요청을 묻지 않고 승인한다([CLI 레퍼런스](https://antigravity.google/docs/cli/reference/)). 이 설정 작업은 Orca 권한 설정을 바꾸지 않는다.
+
+이 설정은 스킬 폴더를 보이게 할 뿐, 플러그인의 Claude 전용 에이전트 정의·명령·hook을 가져오지는 않는다. Claude 전용 도구나 설정에 의존하는 스킬은 필요한 기능이 없으면 그대로 실행할 수 없다. `agy`는 파일을 한 번 읽을 때 800줄 또는 45 KiB까지만 돌려주므로, `skills/orchestrate/SKILL.md`처럼 큰 `SKILL.md`는 여러 번 나눠 읽어야 한다.
 
 ## 사람이 결정권을 쥐는 지점
 
@@ -157,7 +159,7 @@ pstack 묶음은 Lauren Tan의 [pstack](https://github.com/cursor/plugins)(MIT)�
 CI가 없다. 변경을 보내기 전에 테스트 파일을 모두 돌린다.
 
 ```bash
-for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_gemini_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
+for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_agy_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
 bash scripts/pstack-sync-test.sh
 ```
 
