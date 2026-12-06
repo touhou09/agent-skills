@@ -1149,6 +1149,7 @@ def pr_key(repo, number):
 # held_refs() reads one, and only when the number is a single known PR's.
 PR_REF_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)|\b([\w.-]+/[\w.-]+)#(\d+)")
 BARE_REF_RE = re.compile(r"(?<![\w/#])#(\d+)\b")
+PR_KEY_RE = re.compile(r"[\w.-]+/[\w.-]+#\d+")  # what pr_key() makes: pr_query() reads no other shape
 
 
 def pr_refs(text):
@@ -1405,6 +1406,7 @@ class Fleet:
         self.mem = read_json(d / "memory.json", {}) or {}  # prompt hashes, last states, sticky inbox
         self.last = {"runs": 0.0, "prs": 0.0}
         self.rate = None  # GraphQL points left, from the last query's rateLimit
+        self.pr_warning = None  # the PR keys the last PR tick skipped as malformed
         self.state, self.owner_of, self.saved = None, {}, {}
         self.checks = []  # selfcheck.SelfCheck's items: where this state disagreed with a fresh read
         self.events = collections.deque(read_lines(d / "events.jsonl", EVENTS_KEEP), maxlen=EVENTS_KEEP)
@@ -1495,9 +1497,9 @@ class Fleet:
                                                                                           else PR_TICK)) and not low:
                 try:
                     self.refresh_prs(sessions, cfg, force=force, viewed=viewed, now_due=touched)
-                    self.ok("github")
+                    self.ok("github", warning=self.pr_warning)
                 except SourceError as e:
-                    self.ok("github", str(e))
+                    self.ok("github", str(e), self.pr_warning)
                 self.last["prs"] = mono
             self.state = self.compose(sessions, root, cfg)
             self.save(**{"state.json": json.dumps(self.state, ensure_ascii=False),
@@ -1606,8 +1608,12 @@ class Fleet:
         # 3. Probe every PR whose tier says it is due, or that the search saw updated; 4. detail for the ones that
         # changed. An open page puts a session's PRs on the hot tier and opening it probes them at once; the rest of
         # mine (a hundred or more, 5 s per 25) keep their tier, which is there for CI moves that leave updatedAt alone.
-        due = []
-        for k in list(owner_of) + [k for k in swept if k not in owner_of] + sorted(named):
+        due, bad = [], set()
+        for k in list(owner_of) + [k for k in swept if k not in owner_of] + sorted(named, key=str):
+            # A malformed key (a board row's bare "31") is one row's fault: it is skipped, not the whole read.
+            if not isinstance(k, str) or not PR_KEY_RE.fullmatch(k):
+                bad.add(str(k))
+                continue
             sid, entry = owner_of.get(k), self.prs.get(k)
             det = (entry or {}).get("detail")
             # A detail read before "base" or "branch" was collected is read again now, so a merged PR does not wait a
@@ -1619,6 +1625,7 @@ class Fleet:
                 if last and (now - last).total_seconds() < every - 5 and not (force and sid and t != "done"):
                     continue
             due.append(k)
+        self.pr_warning = bad and f"skipped malformed PR key(s), want owner/repo#N: {', '.join(sorted(bad))}" or None
         changed, new_sig = [], {}
         for i in range(0, len(due), 25):  # 50 probes to a query took over 10 s and at times timed out
             chunk = due[i:i + 25]

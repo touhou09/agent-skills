@@ -84,6 +84,17 @@ assert orch("board", "set", "search", "--progress", "9/8")[2] == "--progress N/M
 assert orch("board", "set", "search", "--progress", "half")[2].startswith("--progress is N/M")
 assert orch("board", "later", "add", "캐시 TTL")[2].startswith("board later add needs")
 assert orch("board", "doing", "add", "다른 팀 답변", "--owner", "사람")[2].startswith("board doing add needs")
+# A row's PR is owner/repo#N, the key the fleet collector reads: a bare number takes --repo's repository, and is refused
+# without one, as is anything else.
+ok("board", "set", "pr-key", "--repo", "acme/web", "--pr", "31")
+assert json.loads((state / "board.json").read_text())["rows"]["pr-key"]["pr"] == "acme/web#31"
+ok("board", "set", "pr-key", "--pr", "acme/ops#7")
+assert json.loads((state / "board.json").read_text())["rows"]["pr-key"]["pr"] == "acme/ops#7"
+for bad in (["--pr", "32"], ["--pr", "#32"], ["--repo", "acme/web", "--pr", "next"], ["--repo", "web", "--pr", "32"]):
+    code, _, err = orch("board", "set", "pr-key", *bad)
+    assert code == 1 and err.startswith("--pr is owner/repo#N"), (bad, err)
+assert json.loads((state / "board.json").read_text())["rows"]["pr-key"]["pr"] == "acme/ops#7"
+ok("board", "drop", "pr-key")
 
 # Lead 1: works in phases; the phases are its rows, the sub-tasks hang under them, one sub-task in another repo.
 ok("board", "set", "search", "--title", "검색 개선", "--program", "검색 개선")
@@ -781,5 +792,10 @@ rq = json.loads(fok("brief", "render", "--now", NOW, "--json"))["text"]
 assert "단계표 5행 (접음 3) · `orch stage show`" in rq.splitlines(), rq
 # Telegram keeps the section's fold line.
 assert "✅ 그 전 완료 1건 (대시보드)" in fok("brief", "render", "--periodic", "--now", NOW, "--telegram").splitlines()
+# The PR keys the collector skipped as malformed are a headline fact, so a bad row is found from the report.
+(fd / "dashboard" / "state.json").write_text(json.dumps({"generated_at": NOW, "sessions": [], "sources": {"github": {
+    "ok": True, "warning": "skipped malformed PR key(s), want owner/repo#N: 31"}}}))
+rq = json.loads(fok("brief", "render", "--now", NOW, "--json"))
+assert "PR 수집 경고: skipped malformed PR key(s), want owner/repo#N: 31" in rq["headline_facts"], rq["headline_facts"]
 
 print("ok")

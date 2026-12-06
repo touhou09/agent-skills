@@ -88,6 +88,16 @@ def status_of(text):
     return s
 
 
+def pr_of(text, repo=None):
+    """--pr as the owner/repo#N key the fleet collector reads: a bare N (or #N) takes --repo's repository."""
+    text = (text or "").strip()
+    key = fleet.pr_key(repo, text.lstrip("#")) if repo and text.lstrip("#").isdigit() else text
+    if not fleet.PR_KEY_RE.fullmatch(key):
+        raise ValueError(f"--pr is owner/repo#N, or N with --repo owner/repo (got {text!r}"
+                         + (f" with --repo {repo!r})" if repo else ")"))
+    return key
+
+
 def progress_of(text):
     if text in ("-", "—", ""):
         return None
@@ -158,6 +168,8 @@ def put(store, rid, fields):
             raise ValueError(f"{rid} already hangs off {row.get('parent')}; drop it to move it")
         if k == "kind" and v not in KINDS:
             raise ValueError(f"--kind is one of {', '.join(KINDS)}")
+        if k == "pr":
+            v = pr_of(v, fields.get("repo"))
         row[k] = (status_of(v) if k == "status" else progress_of(v) if k == "progress" else
                   one_line(v) if isinstance(v, str) else v)
     if row.get("progress") is None:
@@ -618,6 +630,26 @@ def refresh(now, limit_min):
     return " · ".join(out) or None
 
 
+def lead_gates(leads):
+    """([(question, lead, created_at, the task it unblocks)] for the pending Orca gates on the open leads' Runs, [the
+    leads whose gates could not be read]). Read at each render: a gate resolved since leaves at once."""
+    out, unread = [], []
+    for name, lead in leads.items():
+        if not lead.get("run") or lead.get("closed_at"):
+            continue
+        try:
+            pending = [g for g in fleet.orca("orchestration", "gate-list", "--run", lead["run"]).get("gates") or []
+                       if g.get("status") in ("pending", "open")]
+            tasks = pending and fleet.orca("orchestration", "task-list", "--run", lead["run"]).get("tasks") or []
+        except fleet.SourceError:
+            unread.append(name)
+            continue
+        title = {t.get("id"): t.get("display_name") or t.get("task_title") for t in tasks}
+        out += [(one_line(g.get("question"), 160), name, fleet.gate_at(g.get("created_at")),
+                 one_line(title.get(g.get("task_id"))) or name) for g in pending]
+    return out, unread
+
+
 def drop_acked(lines, prs, rows, have):
     """(lines without the rows the owner acked, every ackable row as {id, label, at, acked}, the hidden keys).
     Ackable is ✅, and for a head row every sub-task row under it too (acks.py): a closed PR's row is held, not done."""
@@ -1005,6 +1037,11 @@ def render(scope="top-level", channel="terminal", now=None, headline=None, skipp
         facts.append(f"확인함으로 숨긴 행 {len(hidden)}")
     if collected:
         facts.append(collected)
+    if gh_warn := (((state or {}).get("sources") or {}).get("github") or {}).get("warning"):
+        facts.append(f"PR 수집 경고: {one_line(gh_warn, 160)}")
+    gates, unread = lead_gates({n: l for n, l in store["leads"].items() if n in rows})
+    if unread:
+        facts.append(f"리드 게이트 읽기 실패: {', '.join(unread)}")
     stage_line = stages.pointer(*stages.current(stages.table(state), now, limits["stage_idle_d"] * 86400, state), tg)
     queued = [l for l in later if (verdicts.get(tidy.item_id("later", l)) or {}).get("verdict") != "check"]
     lists_line = lists_pointer(len(upcoming), len(queued), tg)
@@ -1189,7 +1226,7 @@ def render(scope="top-level", channel="terminal", now=None, headline=None, skipp
             items.append(text + (" (지난 보고와 동일)" if d["id"] in asked else ""))
         items += [f"{i}. {one_line(d)}" for i, d in enumerate(own, len(decisions) + 1)]
         out += ["", ("❓ 결정 필요" if tg else "❓ **결정 필요**") + " — " + items[0]] + [x for it in items[1:] for x in ("", it)]
-    todo = todos + due_mine + turn
+    todo = todos + due_mine + [f"게이트: {q} · {lead}{since(at)} → {what}" for q, lead, at, what in gates] + turn
     out += ["", ("🙋 지금 오너가 할 일" if tg else "🙋 **지금 오너가 할 일**") + ("" if todo else " — 없음")]
     out += [""] + [it if tg else f"- {it}" for it in todo] if todo else []
     # Only the ⏸️ rows: the held items are a queue the pointer line counts (todo_tables lists it).

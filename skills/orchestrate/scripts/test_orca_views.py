@@ -99,7 +99,9 @@ LOG = tmp / "calls.jsonl"
 (tmp / "orca").chmod(0o755)
 os.environ.update(PATH=f"{tmp}{os.pathsep}{os.environ['PATH']}", SKILLS_SYNC_ORCA=str(tmp / "orca"),
                   ORCA_TERMINAL_HANDLE="term_lead", FAKE_ORCA_LOG=str(LOG), FAKE_ORCA_FIX=str(tmp / "fix.json"),
-                  ORCH_FLEET_STATE=str(tmp / "fleet"), PROGRAMS_HOME=str(tmp / "programs"), AGENT_SKILLS_STATE=str(tmp / "state"))
+                  ORCH_FLEET_STATE=str(tmp / "fleet"), PROGRAMS_HOME=str(tmp / "programs"), AGENT_SKILLS_STATE=str(tmp / "state"),
+                  ORCH_FLEET_CONFIG=str(tmp / "none.json"), AGENT_SKILLS_CONFIG=str(tmp / "none.json"),
+                  ORCH_BRIEF_LAST=str(tmp / "brief-last"), TZ="UTC")
 
 import prog, dash, fleet, patrol, orca_settings, reap, setup_check  # noqa: E402
 
@@ -179,6 +181,30 @@ out = io.StringIO()
 with contextlib.redirect_stdout(out):
     setup.orca_run()
 assert f"already bound to {RUN}" in out.getvalue(), out.getvalue()
+
+# A pending gate on a board lead's Run is the owner's to answer: the brief lists it under 지금 오너가 할 일 with its lead,
+# how long it has waited and the task it unblocks. Once resolved it leaves the list on the next render.
+import board  # noqa: E402
+
+GATE = {"id": "gate_1", "run_id": RUN, "task_id": "task_b2", "status": "pending", "question": "Land PR #5: ACME-ENG-12?",
+        "options": json.dumps(["land", "hold"]), "resolution": None, "created_at": "2026-12-04 05:00:00", "resolved_at": None}
+
+
+def gates(*full):
+    VIEWS["gate-list"] = ({"runId": RUN, "gates": [{"id": g["id"], "taskId": g["task_id"], "status": g["status"],
+                                                    "question": g["question"]} for g in full]},
+                          {"runId": RUN, "gates": list(full), "count": len(full)})
+    (tmp / "fix.json").write_text(json.dumps([VIEWS, WORKTREES]))
+
+
+gates(GATE)
+board.lead_add("lead-a", "term_lead", "acme/app", run=RUN)
+text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
+assert "- 게이트: Land PR #5: ACME-ENG-12? · lead-a · 7h 전부터 → ACME-ENG-12 fix the thing" in text.splitlines(), text
+assert "— 없음" not in text, text
+gates({**GATE, "status": "resolved", "resolution": "land", "resolved_at": "2026-12-04 11:00:00"})
+text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
+assert "게이트" not in text and "🙋 **지금 오너가 할 일** — 없음" in text, text
 
 # Every orchestration read went out with --full.
 reads = [a for a in map(json.loads, LOG.read_text().splitlines()) if a[:1] == ["orchestration"] and a[1] != "send"]
