@@ -213,6 +213,11 @@ text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"), fill=True)["text"]
 assert "- 게이트: Land PR #5: ACME-ENG-12? · lead one · 7h 전부터 → ACME-ENG-12 fix the thing" in text.splitlines(), text
 assert "lead two ·" not in text, text
 assert sum(a[:2] == ["orchestration", "gate-list"] for a in map(json.loads, LOG.read_text().splitlines()[calls:])) == 1
+# A board lead row linked to that session (`board set --worktree`) takes the fleet row's place, and its gates.
+board.set_row("lead-x", kind="lead", repo="acme/app", worktree=FLEET_LEAD["id"])
+text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"), fill=True)["text"]
+assert "- 게이트: Land PR #5: ACME-ENG-12? · lead-x · 7h 전부터 → ACME-ENG-12 fix the thing" in text.splitlines(), text
+board.drop("lead-x")
 (tmp / "fleet" / "state.json").unlink()
 board.lead_add("lead-a", "term_lead", "acme/app", run=RUN)
 text = board.render(now=fleet.parse("2026-12-04T12:00:00Z"))["text"]
