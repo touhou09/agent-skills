@@ -91,6 +91,25 @@ assert prog.ticket_of(tasks[0]) == "F-1" and prog.ticket_of({"spec": "/goal x"})
 assert prog.ticket_of({"display_name": "W-372", "spec": "94S-372 https://linear.app/x — fix"}) == "94S-372"
 assert prog.ticket_of({"display_name": "W-362", "spec": "CI 위생 묶음: 94S-362 https://…"}) == "94S-362"
 
+# Task dependencies between phases of one ticket must not become ticket self dependencies.
+phase_tasks = [{"id": "design", "spec": "ABC-1 design", "status": "completed", "deps": []},
+               {"id": "land", "spec": "ABC-1 land", "status": "pending", "deps": '["design"]'}]
+phase_deps = prog.deps_from_tasks(phase_tasks)
+assert phase_deps == {"ABC-1": set()}, phase_deps
+phase_order = prog.land_order(ready(80, "ABC-1", 1), [row(80)], CFG, NOW, deps=phase_deps)
+assert phase_order[0]["state"] == "ready", phase_order
+
+# Real cross-ticket ordering and cycles remain in the projected graph.
+cross_ticket_tasks = [{"id": "a", "spec": "ABC-1 work", "status": "completed", "deps": '["b"]'},
+                      {"id": "b", "spec": "ABC-2 work", "status": "completed", "deps": '["a"]'}]
+assert prog.deps_from_tasks(cross_ticket_tasks) == {"ABC-1": {"ABC-2"}, "ABC-2": {"ABC-1"}}
+
+# Extra dependencies use the same graph and must discard only the self edge.
+assert prog.dep_map([], {"ABC-1": {"ABC-1", "ABC-2"}}) == {"ABC-1": {"ABC-2"}}
+extra_order = prog.land_order(ready(81, "ABC-1", 1), [row(81)], CFG, NOW,
+                              deps={"ABC-1": {"ABC-1"}})
+assert extra_order[0]["state"] == "ready", extra_order
+
 # The exclusive lane: only exclusive entries contend, in land order, per base; normal ones never wait on it.
 events = ready(70, "G-1", 1) + ready(71, "G-2", 0.5) + ready(72, "G-3", 2) \
     + [at(1, "lane", pr=70, exclusive=True), at(0.5, "lane", pr=71, exclusive=True)]

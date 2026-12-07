@@ -419,7 +419,7 @@ def pr_ticket(events):
 
 def dep_map(events, extra=None):
     """{ticket: tickets it lands after}: Orca task deps (extra) plus ledger `dep` events."""
-    after = {t: set(b) for t, b in (extra or {}).items()}
+    after = {t: {b for b in below if b != t} for t, below in (extra or {}).items()}
     for e in events:
         if e["ev"] == "dep":
             # A self edge (layers of one ticket recorded as a dep) would hold the ticket forever.
@@ -575,7 +575,7 @@ def deps_from_tasks(tasks):
             continue
         deps = t.get("deps") or []
         deps = json.loads(deps) if isinstance(deps, str) else deps
-        after.setdefault(tk, set()).update(by_id[d] for d in deps if by_id.get(d))
+        after.setdefault(tk, set()).update(by_id[d] for d in deps if by_id.get(d) and by_id[d] != tk)
     return after
 
 
