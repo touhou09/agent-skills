@@ -166,6 +166,27 @@ class RuntimeAlerts(unittest.TestCase):
         self.fast["terminals"][0]["preview"] = "The old 429 Too Many Requests error is resolved.\nReady"
         self.assertEqual(self.alerts(), [])
 
+    def test_new_error_first_seen_while_working_alerts_when_turn_stops(self):
+        self.fast["messages"] = []
+        self.fast["terminals"][0]["preview"] = "■ unexpected status 429 Too Many Requests"
+        self.session["agents"][0]["state"] = "working"
+        self.assertEqual(self.alerts(), [])
+        self.session["agents"][0]["state"] = "done"
+        self.assertEqual([a["type"] for a in self.alerts()], ["agent_error"])
+
+    def test_distinct_later_error_is_not_hidden_by_a_resolved_line(self):
+        self.fast["messages"] = []
+        terminal = self.fast["terminals"][0]
+        terminal["preview"] = "■ unexpected status 429 Too Many Requests"
+        self.alerts()
+        self.session["agents"][0]["state"] = "working"
+        self.alerts()
+        self.session["agents"][0]["state"] = "done"
+        terminal["preview"] += "\n■ unexpected status 503 Service Unavailable"
+        alerts = self.alerts()
+        self.assertEqual([a["type"] for a in alerts], ["agent_error"])
+        self.assertIn("503 Service Unavailable", alerts[0]["detail"])
+
     def test_inactive_coordinator_tab_is_not_current_error(self):
         self.fast["messages"] = []
         self.runs["runs"] = [{"id": "run_lead", "coordinator_handle": "term_worker"}]

@@ -2088,7 +2088,7 @@ def runtime_items(sessions, fast, runs, now, observations=None):
     for sid, handles in current.items():
         for handle in handles:
             t, s = terms.get(handle, {}), sessions[sid]
-            error = PROVIDER_ERROR.search(t.get("preview") or "")
+            error = next(reversed(list(PROVIDER_ERROR.finditer(t.get("preview") or ""))), None)
             if not error:
                 observations.pop(handle, None)
                 continue
@@ -2099,10 +2099,11 @@ def runtime_items(sessions, fast, runs, now, observations=None):
                         "resumed": False}
             # A preview has no per-line timestamp. Once this pane resumes, the same visible line is historical,
             # even after the next turn ends; only a changed line or disappearance/reappearance is new evidence.
-            if busy(s, handle):
+            if busy(s, handle) and seen.get("alerted"):
                 seen["resumed"] = True
             observations[handle] = seen
             if idle(s, handle) and not seen["resumed"]:
+                seen["alerted"] = True
                 add(s, "agent_error", f"agent:{handle}:{digest(seen['at'], fingerprint)}", "Agent reported an error",
                     error.group().strip(), seen["at"])
     known = set().union(*current.values()) if current else set()
