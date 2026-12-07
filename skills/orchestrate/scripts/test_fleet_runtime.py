@@ -28,9 +28,10 @@ class RuntimeAlerts(unittest.TestCase):
                         "created_at": self.old, "read": 0, "delivered_at": None}
         self.fast = {"messages": [self.message], "terminals": [
             {**self.term, "lastOutputAt": self.now.timestamp() * 1000, "preview": "Ready for input"}]}
+        self.observations = {}
 
     def alerts(self):
-        return fleet.runtime_items(self.sessions, self.fast, self.runs, self.now)
+        return fleet.runtime_items(self.sessions, self.fast, self.runs, self.now, self.observations)
 
     def test_pending_delivery_groups_by_exact_recipient(self):
         self.fast["messages"].append({**self.message, "id": "msg_other"})
@@ -80,8 +81,29 @@ class RuntimeAlerts(unittest.TestCase):
         self.fast["worktrees"] = [{"agents": [{"paneKey": "tab:pane", "state": "working"}]}]
         self.assertEqual(self.alerts(), [])
         self.fast.pop("worktrees")
-        self.worker["projection"].update(stage={"activity": "working"}, evidence={"liveStatus": "fresh"})
-        self.assertEqual(self.alerts(), [])
+        for status in ("fresh", "live"):
+            self.worker["projection"].update(stage={"activity": "working"}, evidence={"liveStatus": status})
+            self.assertEqual(self.alerts(), [])
+
+    def test_nullable_native_agent_arrays(self):
+        self.fast["worktrees"] = [{"agents": None}]
+        self.assertEqual([a["type"] for a in self.alerts()], ["delivery_stalled"])
+
+    def test_native_timestamp_formats_are_normalized_to_utc(self):
+        for stamp in ("2026-01-02 11:57:00", "2026-01-02T20:57:00+09:00"):
+            self.message["created_at"] = stamp
+            self.assertEqual(self.alerts()[0]["at"], self.old)
+
+    def test_coordinator_and_live_worker_both_remain_current(self):
+        coordinator = {**self.term, "handle": "term_coord", "pane": "coord:pane"}
+        self.session["terminals"].append(coordinator)
+        self.session["agents"].append({"pane": "coord:pane", "state": "working"})
+        self.runs["runs"] = [{"id": "run_lead", "coordinator_handle": "term_coord"}]
+        self.message["to_handle"] = "term_worker"
+        self.assertEqual([a["type"] for a in self.alerts()], ["delivery_stalled"])
+        self.fast["messages"] = []
+        self.fast["terminals"][0]["preview"] = "■ unexpected status 429 Too Many Requests"
+        self.assertEqual([a["type"] for a in self.alerts()], ["agent_error"])
 
     def test_new_delivery_gap_and_failure_have_new_dismiss_keys(self):
         first = self.alerts()[0]["key"]
@@ -121,6 +143,25 @@ class RuntimeAlerts(unittest.TestCase):
         self.assertNotIn("quota", json.dumps(alerts).lower())
         self.session["agents"][0]["state"] = "working"
         self.assertEqual(self.alerts(), [])
+
+    def test_old_error_stays_cleared_after_a_successful_turn(self):
+        self.fast["messages"] = []
+        terminal = self.fast["terminals"][0]
+        terminal["preview"] = "■ unexpected status 429 Too Many Requests"
+        first = self.alerts()[0]
+        terminal["lastOutputAt"] += 1000
+        self.assertEqual(self.alerts()[0]["key"], first["key"])
+        self.assertEqual(self.alerts()[0]["at"], first["at"])
+        self.session["agents"][0]["state"] = "working"
+        self.assertEqual(self.alerts(), [])
+        self.session["agents"][0]["state"] = "done"
+        terminal["preview"] += "\nOperation completed successfully."
+        self.assertEqual(self.alerts(), [])
+        terminal["preview"] = "Ready"
+        self.assertEqual(self.alerts(), [])
+        terminal["preview"] = "■ unexpected status 429 Too Many Requests"
+        terminal["lastOutputAt"] += 1000
+        self.assertNotEqual(self.alerts()[0]["key"], first["key"])
         self.session["agents"][0]["state"] = "done"
         self.fast["terminals"][0]["preview"] = "The old 429 Too Many Requests error is resolved.\nReady"
         self.assertEqual(self.alerts(), [])

@@ -1830,7 +1830,7 @@ class Fleet:
                               "at": m.get("created_at"), "source": "orca-mail"})
         # A failed read retains the last good snapshot. Do not age mail into a new alert while Orca is unreachable.
         observed = parse(self.sources["orca"].get("updated_at")) or now
-        items += runtime_items(sessions, self.fast, self.runs, observed)
+        items += runtime_items(sessions, self.fast, self.runs, observed, mem.setdefault("runtime_errors", {}))
         items += decision_items(by_handle, root)
         # A task's project is the worktree its latest dispatch runs in (a released one is gone from Orca's list,
         # but its worktree id still carries the path).
@@ -1993,7 +1993,7 @@ PROVIDER_ERROR = re.compile(r"^\s*(?:[■✗]\s*)?(?:Error:\s*)?(?:unexpected st
                             r"|429\s+Too Many Requests\b|(?:You've|You have) hit your usage limit\b)[^\n]*", re.I | re.M)
 
 
-def runtime_items(sessions, fast, runs, now):
+def runtime_items(sessions, fast, runs, now, observations=None):
     """Current native failures and observable delivery gaps. No sends, consuming checks or recovery actions.
 
     Read state and delivery receipts are distinct: neither an unread message nor a stale projection alone proves
@@ -2001,18 +2001,20 @@ def runtime_items(sessions, fast, runs, now):
     """
     def at(value):
         parsed = parse(value)
-        return parsed.replace(tzinfo=dt.timezone.utc) if parsed and parsed.tzinfo is None else parsed
+        if parsed is not None:
+            return parsed.replace(tzinfo=dt.timezone.utc) if parsed.tzinfo is None else parsed.astimezone(dt.timezone.utc)
 
+    observations = observations if observations is not None else {}
     terms = {t["handle"]: t for t in fast.get("terminals", [])}
     by_handle = {t["handle"]: s for s in sessions.values() for t in s.get("terminals", [])}
     tasks = {t["id"]: t for t in runs.get("tasks", [])}
     coords = collections.defaultdict(set)
     addresses, current = {}, collections.defaultdict(set)
     by_dispatch = {s["dispatch"]: s for s in sessions.values() if s.get("dispatch")}
-    native_states = {a.get("paneKey"): a.get("state") for w in fast.get("worktrees", []) for a in w.get("agents", [])}
+    native_states = {a.get("paneKey"): a.get("state") for w in fast.get("worktrees", []) for a in w.get("agents") or []}
     busy_handles = {w.get("agentTerminalHandle") for w in runs.get("workers", [])
                     if w.get("dispatchStatus") not in SETTLED
-                    and ((w.get("projection") or {}).get("evidence") or {}).get("liveStatus") == "fresh"
+                    and ((w.get("projection") or {}).get("evidence") or {}).get("liveStatus") in ("fresh", "live")
                     and ((w.get("projection") or {}).get("stage") or {}).get("activity") in ("working", "waiting")}
     for r in runs.get("runs", []):
         handle = r.get("coordinator_handle")
@@ -2027,7 +2029,8 @@ def runtime_items(sessions, fast, runs, now):
                        "title": mask(title, 160), "detail": mask(detail, 600), "at": iso(at(when) or now)})
 
     for s in sessions.values():
-        current[s["id"]] = coords[s["id"]] or ({s["terminal"]} if s.get("terminal") else set())
+        worker_handle = {s["terminal"]} if s.get("terminal") and s.get("dispatch_live") else set()
+        current[s["id"]] = coords[s["id"]] | worker_handle
         # A native owner pins the exact pane. Other tabs in that worktree may be retired agents.
         if not current[s["id"]] and not s.get("dispatch"):
             current[s["id"]] = {t["handle"] for t in s.get("terminals", [])}
@@ -2062,6 +2065,11 @@ def runtime_items(sessions, fast, runs, now):
                 and t.get("connected") and t.get("writable") and any(
             a.get("pane") == t.get("pane") and a.get("state") == "done" for a in s.get("agents", [])))
 
+    def busy(s, handle):
+        t = next((t for t in s.get("terminals", []) if t["handle"] == handle), {})
+        return (handle in busy_handles or native_states.get(t.get("pane")) in ("working", "waiting") or any(
+            a.get("pane") == t.get("pane") and a.get("state") in ("working", "waiting") for a in s.get("agents", [])))
+
     pending = collections.defaultdict(list)
     for m in fast.get("messages", []):
         target, created = addresses.get(m.get("to_handle")), at(m.get("created_at"))
@@ -2081,10 +2089,25 @@ def runtime_items(sessions, fast, runs, now):
         for handle in handles:
             t, s = terms.get(handle, {}), sessions[sid]
             error = PROVIDER_ERROR.search(t.get("preview") or "")
-            if idle(s, handle) and error:
-                stamp = ms_iso(t.get("lastOutputAt")) or s.get("last_activity")
-                add(s, "agent_error", f"agent:{handle}:{digest(stamp, error.group())}", "Agent reported an error",
-                    error.group().strip(), stamp)
+            if not error:
+                observations.pop(handle, None)
+                continue
+            fingerprint = digest(error.group().strip())
+            seen = observations.get(handle) or {}
+            if seen.get("fingerprint") != fingerprint:
+                seen = {"fingerprint": fingerprint, "at": ms_iso(t.get("lastOutputAt")) or s.get("last_activity"),
+                        "resumed": False}
+            # A preview has no per-line timestamp. Once this pane resumes, the same visible line is historical,
+            # even after the next turn ends; only a changed line or disappearance/reappearance is new evidence.
+            if busy(s, handle):
+                seen["resumed"] = True
+            observations[handle] = seen
+            if idle(s, handle) and not seen["resumed"]:
+                add(s, "agent_error", f"agent:{handle}:{digest(seen['at'], fingerprint)}", "Agent reported an error",
+                    error.group().strip(), seen["at"])
+    known = set().union(*current.values()) if current else set()
+    for handle in set(observations) - known:
+        del observations[handle]
     return alerts
 
 
