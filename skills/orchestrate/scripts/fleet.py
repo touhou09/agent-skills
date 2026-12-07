@@ -35,6 +35,7 @@ ROTATE_BYTES = 5 * 1024 * 1024  # events.jsonl and pr-events.jsonl move to *.1 p
 STICKY_TYPES = ("approval", "run_command", "login", "verify_failed", "question")
 SETTLED = ("completed", "failed", "abandoned")  # dispatch statuses whose worker has stopped
 AGENT_GONE_S = 600       # a session without an agent this long closes its turn items
+DELIVERY_GRACE_S = 120  # unread, unreceipted mail to an idle current owner; not proof of the delivery cause
 BRANCH_SKIP = {"main", "master", "develop", "trunk"}
 LOGIN_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?")
 
@@ -1827,6 +1828,9 @@ class Fleet:
                 items.append({"key": f"mail:{m['id']}", "type": "question", "session": by_handle.get(m.get("from_handle")),
                               "title": mask(m.get("subject"), 160), "detail": mask(m.get("body"), 600),
                               "at": m.get("created_at"), "source": "orca-mail"})
+        # A failed read retains the last good snapshot. Do not age mail into a new alert while Orca is unreachable.
+        observed = parse(self.sources["orca"].get("updated_at")) or now
+        items += runtime_items(sessions, self.fast, self.runs, observed)
         items += decision_items(by_handle, root)
         # A task's project is the worktree its latest dispatch runs in (a released one is gone from Orca's list,
         # but its worktree id still carries the path).
@@ -1982,6 +1986,106 @@ def mail_dispatch(m):
     dispatch:<id>. None for mail from a terminal outside any dispatch."""
     h = m.get("from_handle") or ""
     return mail_payload(m).get("dispatchId") or (h[9:] if h.startswith("dispatch:") else None)
+
+
+# Only explicit provider error lines, not prose mentioning an old error or arbitrary failed shell commands.
+PROVIDER_ERROR = re.compile(r"^\s*(?:[■✗]\s*)?(?:Error:\s*)?(?:unexpected status\s+(?:401|403|429|500|502|503)\b"
+                            r"|429\s+Too Many Requests\b|(?:You've|You have) hit your usage limit\b)[^\n]*", re.I | re.M)
+
+
+def runtime_items(sessions, fast, runs, now):
+    """Current native failures and observable delivery gaps. No sends, consuming checks or recovery actions.
+
+    Read state and delivery receipts are distinct: neither an unread message nor a stale projection alone proves
+    that delivery failed. Only a known idle recipient with old unreceipted mail raises a delivery warning.
+    """
+    def at(value):
+        parsed = parse(value)
+        return parsed.replace(tzinfo=dt.timezone.utc) if parsed and parsed.tzinfo is None else parsed
+
+    terms = {t["handle"]: t for t in fast.get("terminals", [])}
+    by_handle = {t["handle"]: s for s in sessions.values() for t in s.get("terminals", [])}
+    tasks = {t["id"]: t for t in runs.get("tasks", [])}
+    coords = collections.defaultdict(set)
+    addresses, current = {}, collections.defaultdict(set)
+    by_dispatch = {s["dispatch"]: s for s in sessions.values() if s.get("dispatch")}
+    native_states = {a.get("paneKey"): a.get("state") for w in fast.get("worktrees", []) for a in w.get("agents", [])}
+    busy_handles = {w.get("agentTerminalHandle") for w in runs.get("workers", [])
+                    if w.get("dispatchStatus") not in SETTLED
+                    and ((w.get("projection") or {}).get("evidence") or {}).get("liveStatus") == "fresh"
+                    and ((w.get("projection") or {}).get("stage") or {}).get("activity") in ("working", "waiting")}
+    for r in runs.get("runs", []):
+        handle = r.get("coordinator_handle")
+        if handle in by_handle:
+            s = by_handle[handle]
+            addresses[f"run:{r['id']}"] = (s, handle)
+            coords[s["id"]].add(handle)
+    alerts = []
+
+    def add(s, kind, key, title, detail, when):
+        alerts.append({"key": f"runtime:{kind}:{key}", "type": kind, "session": s["id"], "source": "orca-runtime",
+                       "title": mask(title, 160), "detail": mask(detail, 600), "at": iso(at(when) or now)})
+
+    for s in sessions.values():
+        current[s["id"]] = coords[s["id"]] or ({s["terminal"]} if s.get("terminal") else set())
+        # A native owner pins the exact pane. Other tabs in that worktree may be retired agents.
+        if not current[s["id"]] and not s.get("dispatch"):
+            current[s["id"]] = {t["handle"] for t in s.get("terminals", [])}
+        for handle in current[s["id"]]:
+            addresses[handle] = (s, handle)
+    for w in runs.get("workers", []):
+        s = by_dispatch.get(w.get("dispatchId"))
+        if not s:
+            continue  # replaced dispatches and removed workspaces are history, not current alarms
+        task = tasks.get(w.get("taskId"), {})
+        if task.get("status") in ("completed", "cancelled", "abandoned"):
+            continue
+        p = w.get("projection") or {}
+        attention = p.get("attention") or {}
+        categories = attention.get("categories") or []
+        failed = w.get("dispatchStatus") == "failed" or p.get("outcome") == "failed"
+        if failed or (attention.get("requiresAction") and "failure" in categories):
+            report = next((m for m in fast.get("messages", []) if mail_dispatch(m) == w.get("dispatchId")
+                           and m.get("type") in ("worker_done", "escalation")), {})
+            add(s, "worker_failed", w["dispatchId"], "Worker failed", report.get("subject") or "Native worker reports failure.",
+                report.get("created_at") or task.get("updated_at") or s.get("last_activity"))
+        elif attention.get("requiresAction") and categories:
+            add(s, "runtime_unverified", w["dispatchId"], "Native runtime needs attention",
+                "Reported categories: " + ", ".join(map(str, categories)) + ". Failure is not confirmed.",
+                task.get("updated_at") or s.get("last_activity"))
+        if w.get("dispatchStatus") not in SETTLED and w.get("agentTerminalHandle") in terms:
+            addresses[f"dispatch:{w['dispatchId']}"] = (s, w["agentTerminalHandle"])
+
+    def idle(s, handle):
+        t = next((t for t in s.get("terminals", []) if t["handle"] == handle), {})
+        return (handle not in busy_handles and native_states.get(t.get("pane"), "done") == "done"
+                and t.get("connected") and t.get("writable") and any(
+            a.get("pane") == t.get("pane") and a.get("state") == "done" for a in s.get("agents", [])))
+
+    pending = collections.defaultdict(list)
+    for m in fast.get("messages", []):
+        target, created = addresses.get(m.get("to_handle")), at(m.get("created_at"))
+        if (not target or m.get("type") == "heartbeat" or m.get("read") or "delivered_at" not in m
+                or m.get("delivered_at") or not created or (now - created).total_seconds() < DELIVERY_GRACE_S):
+            continue
+        s, handle = target
+        if idle(s, handle):
+            pending[(s["id"], handle)].append(m)
+    for (sid, handle), mail in pending.items():
+        oldest = min(mail, key=lambda m: at(m["created_at"]))
+        add(sessions[sid], "delivery_stalled", f"delivery:{handle}:{oldest['id']}", "Message delivery unconfirmed",
+            f"{len(mail)} unread messages have no delivery receipt for at least {DELIVERY_GRACE_S // 60} minutes; "
+            "the recipient is idle. The cause is not confirmed.", oldest["created_at"])
+
+    for sid, handles in current.items():
+        for handle in handles:
+            t, s = terms.get(handle, {}), sessions[sid]
+            error = PROVIDER_ERROR.search(t.get("preview") or "")
+            if idle(s, handle) and error:
+                stamp = ms_iso(t.get("lastOutputAt")) or s.get("last_activity")
+                add(s, "agent_error", f"agent:{handle}:{digest(stamp, error.group())}", "Agent reported an error",
+                    error.group().strip(), stamp)
+    return alerts
 
 
 def decision_items(by_handle, root):
