@@ -1,0 +1,249 @@
+"""Runtime alerts use native receipts and current owners, never a quota guess."""
+import datetime as dt
+import json
+import pathlib
+import shutil
+import subprocess
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import fleet
+
+
+class RuntimeAlerts(unittest.TestCase):
+    def setUp(self):
+        self.now = dt.datetime(2026, 1, 2, 12, tzinfo=dt.timezone.utc)
+        self.old = fleet.iso(self.now - dt.timedelta(minutes=3))
+        self.term = {"handle": "term_worker", "pane": "tab:pane", "connected": True, "writable": True}
+        self.session = {"id": "wt_worker", "name": "Worker", "dispatch": "ctx_current", "dispatch_live": True,
+                        "terminal": "term_worker", "terminals": [self.term],
+                        "agents": [{"pane": "tab:pane", "state": "done"}], "last_activity": self.old}
+        self.sessions = {self.session["id"]: self.session}
+        self.worker = {"dispatchId": "ctx_current", "taskId": "task_current", "dispatchStatus": "dispatched",
+                       "agentTerminalHandle": "term_worker", "projection": {"attention": {"requiresAction": False}}}
+        self.runs = {"runs": [], "workers": [self.worker], "tasks": [{"id": "task_current", "status": "dispatched"}]}
+        self.message = {"id": "msg_queued", "type": "handoff", "to_handle": "dispatch:ctx_current",
+                        "created_at": self.old, "read": 0, "delivered_at": None}
+        self.fast = {"messages": [self.message], "terminals": [
+            {**self.term, "lastOutputAt": self.now.timestamp() * 1000, "preview": "Ready for input"}]}
+        self.observations = {}
+
+    def alerts(self):
+        return fleet.runtime_items(self.sessions, self.fast, self.runs, self.now, self.observations)
+
+    def test_pending_delivery_groups_by_exact_recipient(self):
+        self.fast["messages"].append({**self.message, "id": "msg_other"})
+        alerts = self.alerts()
+        self.assertEqual([(a["type"], a["session"], a["at"]) for a in alerts],
+                         [("delivery_stalled", "wt_worker", self.old)])
+        self.assertIn("2 unread messages", alerts[0]["detail"])
+        self.assertIn("not confirmed", alerts[0]["detail"])
+        self.assertEqual(self.fast["messages"][0]["read"], 0)  # collection never consumes mail
+
+    def test_normal_work_and_receipts_are_not_delivery_failures(self):
+        for field, value in (("read", 1), ("delivered_at", self.old),
+                             ("created_at", fleet.iso(self.now - dt.timedelta(seconds=30))),
+                             ("created_at", "invalid"), ("created_at", fleet.iso(self.now + dt.timedelta(minutes=5))),
+                             ("type", "heartbeat"), ("to_handle", "dispatch:ctx_old")):
+            with self.subTest(field=field, value=value):
+                self.fast["messages"] = [{**self.message, field: value}]
+                self.assertEqual(self.alerts(), [])
+        self.fast["messages"] = [self.message]
+        for state in ("working", "waiting"):
+            self.session["agents"][0]["state"] = state
+            self.assertEqual(self.alerts(), [])
+
+    def test_legacy_missing_receipt_and_unknown_pane_are_not_proof(self):
+        del self.message["delivered_at"]
+        self.assertEqual(self.alerts(), [])
+        self.message["delivered_at"] = None
+        self.session["agents"] = []
+        self.assertEqual(self.alerts(), [])
+
+    def test_current_coordinator_and_terminal_address(self):
+        self.runs["runs"] = [{"id": "run_lead", "coordinator_handle": "term_worker"}]
+        self.message["to_handle"] = "run:run_lead"
+        self.assertEqual(len(self.alerts()), 1)
+        self.message["to_handle"] = "term_worker"
+        self.assertEqual(len(self.alerts()), 1)
+        self.runs["runs"][0]["coordinator_handle"] = "term_replaced"
+        self.message["to_handle"] = "run:run_lead"
+        self.assertEqual(self.alerts(), [])
+
+    def test_exact_pane_not_an_old_idle_tab(self):
+        self.session["agents"].append({"pane": "old:tab", "state": "done"})
+        self.session["agents"][0]["state"] = "working"
+        self.assertEqual(self.alerts(), [])
+
+    def test_silent_working_native_evidence_is_not_idle(self):
+        self.fast["worktrees"] = [{"agents": [{"paneKey": "tab:pane", "state": "working"}]}]
+        self.assertEqual(self.alerts(), [])
+        self.fast.pop("worktrees")
+        for status in ("fresh", "live"):
+            self.worker["projection"].update(stage={"activity": "working"}, evidence={"liveStatus": status})
+            self.assertEqual(self.alerts(), [])
+
+    def test_nullable_native_agent_arrays(self):
+        self.fast["worktrees"] = [{"agents": None}]
+        self.assertEqual([a["type"] for a in self.alerts()], ["delivery_stalled"])
+
+    def test_native_timestamp_formats_are_normalized_to_utc(self):
+        for stamp in ("2026-01-02 11:57:00", "2026-01-02T20:57:00+09:00"):
+            self.message["created_at"] = stamp
+            self.assertEqual(self.alerts()[0]["at"], self.old)
+
+    def test_coordinator_and_live_worker_both_remain_current(self):
+        coordinator = {**self.term, "handle": "term_coord", "pane": "coord:pane"}
+        self.session["terminals"].append(coordinator)
+        self.session["agents"].append({"pane": "coord:pane", "state": "working"})
+        self.runs["runs"] = [{"id": "run_lead", "coordinator_handle": "term_coord"}]
+        self.message["to_handle"] = "term_worker"
+        self.assertEqual([a["type"] for a in self.alerts()], ["delivery_stalled"])
+        self.fast["messages"] = []
+        self.fast["terminals"][0]["preview"] = "■ unexpected status 429 Too Many Requests"
+        self.assertEqual([a["type"] for a in self.alerts()], ["agent_error"])
+
+    def test_new_delivery_gap_and_failure_have_new_dismiss_keys(self):
+        first = self.alerts()[0]["key"]
+        self.message["id"] = "msg_new_gap"
+        self.assertNotEqual(self.alerts()[0]["key"], first)
+        self.fast["messages"] = []
+        self.worker["projection"]["attention"] = {"requiresAction": True, "categories": ["stale_status"]}
+        uncertain = self.alerts()[0]["key"]
+        self.worker["dispatchStatus"] = "failed"
+        self.assertNotEqual(self.alerts()[0]["key"], uncertain)
+
+    def test_native_failure_and_replacement(self):
+        self.fast["messages"] = []
+        self.worker["dispatchStatus"] = "failed"
+        self.worker["projection"]["attention"] = {"requiresAction": True, "categories": ["failure"]}
+        self.assertEqual([a["type"] for a in self.alerts()], ["worker_failed"])
+        self.session["dispatch"] = "ctx_replacement"
+        self.assertEqual(self.alerts(), [])
+        self.session["dispatch"] = "ctx_current"
+        self.runs["tasks"][0]["status"] = "completed"
+        self.assertEqual(self.alerts(), [])
+
+    def test_uncertain_status_is_not_a_confirmed_failure(self):
+        self.fast["messages"] = []
+        self.worker["projection"]["attention"] = {"requiresAction": True, "categories": ["stale_status"]}
+        self.assertEqual([a["type"] for a in self.alerts()], ["runtime_unverified"])
+        self.worker["projection"]["attention"]["requiresAction"] = False
+        self.assertEqual(self.alerts(), [])
+
+    def test_provider_error_is_literal_masked_and_clears_on_resume(self):
+        self.fast["messages"] = []
+        self.fast["terminals"][0]["preview"] = "■ unexpected status 429 Too Many Requests: token=example-secret\nReady"
+        alerts = self.alerts()
+        self.assertEqual([a["type"] for a in alerts], ["agent_error"])
+        self.assertIn("429 Too Many Requests", alerts[0]["detail"])
+        self.assertNotIn("example-secret", json.dumps(alerts))
+        self.assertNotIn("quota", json.dumps(alerts).lower())
+        self.session["agents"][0]["state"] = "working"
+        self.assertEqual(self.alerts(), [])
+
+    def test_old_error_stays_cleared_after_a_successful_turn(self):
+        self.fast["messages"] = []
+        terminal = self.fast["terminals"][0]
+        terminal["preview"] = "■ unexpected status 429 Too Many Requests"
+        first = self.alerts()[0]
+        terminal["lastOutputAt"] += 1000
+        self.assertEqual(self.alerts()[0]["key"], first["key"])
+        self.assertEqual(self.alerts()[0]["at"], first["at"])
+        self.session["agents"][0]["state"] = "working"
+        self.assertEqual(self.alerts(), [])
+        self.session["agents"][0]["state"] = "done"
+        terminal["preview"] += "\nOperation completed successfully."
+        self.assertEqual(self.alerts(), [])
+        terminal["preview"] = "Ready"
+        self.assertEqual(self.alerts(), [])
+        terminal["preview"] = "■ unexpected status 429 Too Many Requests"
+        terminal["lastOutputAt"] += 1000
+        self.assertNotEqual(self.alerts()[0]["key"], first["key"])
+        self.session["agents"][0]["state"] = "done"
+        self.fast["terminals"][0]["preview"] = "The old 429 Too Many Requests error is resolved.\nReady"
+        self.assertEqual(self.alerts(), [])
+
+    def test_new_error_first_seen_while_working_alerts_when_turn_stops(self):
+        self.fast["messages"] = []
+        self.fast["terminals"][0]["preview"] = "■ unexpected status 429 Too Many Requests"
+        self.session["agents"][0]["state"] = "working"
+        self.assertEqual(self.alerts(), [])
+        self.session["agents"][0]["state"] = "done"
+        self.assertEqual([a["type"] for a in self.alerts()], ["agent_error"])
+
+    def test_distinct_later_error_is_not_hidden_by_a_resolved_line(self):
+        self.fast["messages"] = []
+        terminal = self.fast["terminals"][0]
+        terminal["preview"] = "■ unexpected status 429 Too Many Requests"
+        self.alerts()
+        self.session["agents"][0]["state"] = "working"
+        self.alerts()
+        self.session["agents"][0]["state"] = "done"
+        terminal["preview"] += "\n■ unexpected status 503 Service Unavailable"
+        alerts = self.alerts()
+        self.assertEqual([a["type"] for a in alerts], ["agent_error"])
+        self.assertIn("503 Service Unavailable", alerts[0]["detail"])
+
+    def test_inactive_coordinator_tab_is_not_current_error(self):
+        self.fast["messages"] = []
+        self.runs["runs"] = [{"id": "run_lead", "coordinator_handle": "term_worker"}]
+        old = {**self.term, "handle": "term_old", "pane": "old:tab"}
+        self.session["terminals"].append(old)
+        self.session["agents"].append({"pane": "old:tab", "state": "done"})
+        self.fast["terminals"].append({**old, "preview": "■ unexpected status 429 Too Many Requests"})
+        self.assertEqual(self.alerts(), [])
+
+    def test_composed_state_badges_clear_and_failed_reads_do_not_age_mail(self):
+        import dash_demo
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, dash_demo.build(pathlib.Path(tmp))):
+            world = dash_demo.FakeFleetWorld(self.now)
+            agent = next(w for w in world.worktrees if w["worktreeId"] == "wt-login")["agents"][0]
+            agent["paneKey"] = "tab:pane"
+            term = next(t for t in world.terminals if t["handle"] == "term_login")
+            term.update(tabId="tab", leafId="pane")
+            message = {**self.message, "to_handle": "dispatch:ctx_login",
+                       "created_at": fleet.iso(self.now - dt.timedelta(seconds=90))}
+            world.messages.append(message)
+            clock = [self.now]
+            app = world.fleet(clock=lambda: clock[0])
+            state = app.tick(force=True)
+            self.assertFalse(any(i["type"] == "delivery_stalled" for i in state["items"]))
+            clock[0] += dt.timedelta(minutes=1)
+            app.fetch_fast = mock.Mock(side_effect=fleet.SourceError("offline"))
+            state = app.tick()
+            self.assertFalse(any(i["type"] == "delivery_stalled" for i in state["items"]))
+            app.fetch_fast = world.fetch_fast
+            state = app.tick()
+            warning = next(i for i in state["items"] if i["type"] == "delivery_stalled")
+            self.assertEqual(warning["session"], "wt-login")
+            session = next(s for s in state["sessions"] if s["id"] == "wt-login")
+            self.assertEqual(session["unread"], sum(i.get("session") == "wt-login" for i in state["items"]))
+            message["read"] = 1
+            self.assertFalse(any(i["type"] == "delivery_stalled" for i in app.tick()["items"]))
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
+    def test_alert_card_escapes_details_and_names_the_session(self):
+        source = (pathlib.Path(__file__).parents[1] / "assets/dashboard/fleet.js").read_text()
+        alert = {"type": "agent_error", "key": "runtime:test", "title": "<error>", "detail": "<script>bad</script>",
+                 "session": "wt_worker", "at": self.old, "source": "orca-runtime"}
+        st = {"sessions": [{**self.session, "name": "<Worker>"}], "items": [alert]}
+        script = """
+const esc = s => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const icon = () => '', relSpan = () => '3m', safeUrl = () => false;
+const S = {filters: {}};
+const document = {addEventListener() {}};
+""" + source + "\nprocess.stdout.write(runtimeCard(" + json.dumps(st) + "));"
+        run = subprocess.run(["node"], input=script, text=True, capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        result = run.stdout
+        self.assertIn("Runtime alerts", result)
+        self.assertIn("&lt;Worker&gt;", result)
+        self.assertIn("&lt;script&gt;", result)
+        self.assertNotIn("<script>", result)
+
+
+if __name__ == "__main__":
+    unittest.main()
