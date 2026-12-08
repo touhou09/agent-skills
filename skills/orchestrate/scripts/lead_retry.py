@@ -147,7 +147,9 @@ def observe(target, call, blocked):
     lines = screen.get("tail")
     if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
         raise Unverified("rendered lines unavailable")
-    footer = next((line.strip() for line in reversed(lines[-8:]) if " · " in line), "")
+    tail = lines[-8:]
+    prompt_at = next((i for i in range(len(tail) - 1, -1, -1) if tail[i].lstrip().startswith("›")), len(tail))
+    footer = next((line.strip() for line in tail[prompt_at + 1:] if line.strip()), "")
     fields = [part.strip() for part in footer.split("·")]
     if len(fields) < 4 or fields[2] != target["model_label"]:
         raise Unverified("selected model label changed")

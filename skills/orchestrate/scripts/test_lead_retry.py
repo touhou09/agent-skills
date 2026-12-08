@@ -128,6 +128,29 @@ class LeadRetry(unittest.TestCase):
                 lead_retry.tick(self.root, self.world.cfg, call, now=200)
                 self.assertFalse(self.world.sends)
 
+    def test_help_row_after_current_footer_is_not_the_selected_model(self):
+        original = self.world.call
+        def call(*args):
+            result = original(*args)
+            if args[:2] == ("terminal", "read"):
+                result["result"]["terminal"]["tail"].append("? for shortcuts    warning · f2 to view")
+            return result
+        lead_retry.tick(self.root, self.world.cfg, call, now=100)
+        lead_retry.tick(self.root, self.world.cfg, call, now=160)
+        self.assertEqual(len(self.world.sends), 1)
+
+    def test_unknown_current_footer_does_not_reuse_an_old_model_footer(self):
+        original = self.world.call
+        def call(*args):
+            result = original(*args)
+            if args[:2] == ("terminal", "read"):
+                lines = result["result"]["terminal"]["tail"]
+                result["result"]["terminal"]["tail"] = [lines[0], lines[-1], lines[1], "Other-Model · unknown layout"]
+            return result
+        lead_retry.tick(self.root, self.world.cfg, call, now=100)
+        lead_retry.tick(self.root, self.world.cfg, call, now=160)
+        self.assertFalse(self.world.sends)
+
     def test_healthy_manual_recovery_before_first_attempt_resets_deadline(self):
         self.tick(100)
         self.world.state, self.world.goal, self.world.error = "working", "Pursuing goal", ""
