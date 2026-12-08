@@ -44,6 +44,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import prog  # noqa: E402  ledger arithmetic lives there; never re-derive cap or main state here
 import fleet  # noqa: E402
+import lead_retry  # noqa: E402
 import orca_settings  # noqa: E402
 import selfcheck  # noqa: E402
 import skill_usage  # noqa: E402
@@ -1466,6 +1467,24 @@ def fleet_wait():
     return fleet.ORCA_EVERY if time.monotonic() - FLEET_VIEWED[0] < FLEET_VIEW_S else FLEET_IDLE_EVERY
 
 
+def retry_leads():
+    rows = lead_retry.tick(fleet.state_dir(), fleet.config().get("lead_retry", {}))
+    enabled = [r for r in rows if r["status"] != "disabled"]
+    jobs.record("lead-retry", result=f"{len(enabled)} enabled · {sum(r['attempts'] for r in enabled)} attempts",
+                next_in=10, event=FLEET.event if FLEET else None)
+
+
+def lead_retry_loop():
+    while True:
+        try:
+            retry_leads()
+        except Exception as e:
+            log(f"lead retry: failed: {type(e).__name__}")
+            jobs.record("lead-retry", error="retry controller unverified; no further input assumed", next_in=10,
+                        event=FLEET.event)
+        time.sleep(10)
+
+
 def fleet_loop():
     while True:
         try:
@@ -1583,6 +1602,7 @@ JOBS = (
      f"every {fleet.ORCA_EVERY}s while a page is open, else {FLEET_IDLE_EVERY}s", None),
     ("tidy", "Self-clean (tidy)", None, "after each fleet collect", "fleet-tick"),
     ("relay", "Decision relay · reload retry", None, "after each fleet collect", "fleet-tick"),
+    ("lead-retry", "Lead retry", "10s", "opt-in; 1m, 3m, 10m; maximum three attempts", None),
     ("selfcheck", "Self-check", jobs.short(selfcheck.EVERY),
      f"every {selfcheck.EVERY // 60}m, {selfcheck.GRACE_S}s while a finding waits for its second read", None),
     ("skill-usage", "Skill usage collect", jobs.short(SKILLS_EVERY), f"every {SKILLS_EVERY // 60}m", None),
@@ -1688,6 +1708,7 @@ def serve(host, port, interval, make_fleet=None):
     threading.Thread(target=fast_loop, args=(interval,), daemon=True).start()
     if os.environ.get("ORCH_FLEET") != "off":
         FLEET = (make_fleet or fleet.Fleet)()
+        threading.Thread(target=lead_retry_loop, daemon=True).start()
         threading.Thread(target=fleet_loop, daemon=True).start()
         if os.environ.get("ORCH_SKILLS") != "off":
             threading.Thread(target=skills_loop, daemon=True).start()

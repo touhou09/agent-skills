@@ -88,7 +88,9 @@ assert f"{fleet.EXTERNAL_KEEP_DAYS} days" in rules["Inbox item expiry"] and "24 
 # The server's registry: every job it records has a row, and the page reads it from /api/fleet/jobs.
 import dash  # noqa: E402
 keys = [k for k, *_ in dash.JOBS]
-assert keys == ["fleet-tick", "tidy", "relay", "selfcheck", "skill-usage", "token-usage", "pr-stats"]
+assert keys == ["fleet-tick", "tidy", "relay", "lead-retry", "selfcheck", "skill-usage", "token-usage", "pr-stats"]
+retry_job = next(row for row in dash.JOBS if row[0] == "lead-retry")
+assert retry_job[2] == "10s" and retry_job[4] is None  # independent of the read-only collector
 src = (HERE / "dash.py").read_text() + (HERE / "fleet.py").read_text()
 assert all(f'jobs.record("{k}"' in src for k in keys), [k for k in keys if f'jobs.record("{k}"' not in src]
 assert "/api/fleet/jobs" in (HERE.parent / "assets" / "dashboard" / "fleet.js").read_text()

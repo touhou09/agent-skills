@@ -144,6 +144,13 @@ class RuntimeAlerts(unittest.TestCase):
         self.session["agents"][0]["state"] = "working"
         self.assertEqual(self.alerts(), [])
 
+    def test_capacity_error_is_reported_literally_without_quota_inference(self):
+        self.fast["messages"] = []
+        self.fast["terminals"][0]["preview"] = "■ Selected model is at capacity. Please try a different model."
+        alert = next(a for a in self.alerts() if a["type"] == "agent_error")
+        self.assertIn("at capacity", alert["detail"])
+        self.assertNotIn("quota", alert["detail"])
+
     def test_old_error_stays_cleared_after_a_successful_turn(self):
         self.fast["messages"] = []
         terminal = self.fast["terminals"][0]

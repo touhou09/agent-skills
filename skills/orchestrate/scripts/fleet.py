@@ -19,6 +19,7 @@ directory), and is masked when shown.
 import collections, concurrent.futures, contextlib, datetime as dt, fcntl, glob, hashlib, io, json, os, pathlib, re, shlex, subprocess, sys, tempfile, threading, time
 
 import orca_settings
+import lead_retry
 
 ORCA_EVERY = 10          # worktree ps, terminal list, inbox: three local calls, ~0.5 s together
 INBOX_LIMIT = 2000       # every message Orca keeps: at 100, heartbeats pushed unanswered questions out of view
@@ -1831,6 +1832,17 @@ class Fleet:
         # A failed read retains the last good snapshot. Do not age mail into a new alert while Orca is unreachable.
         observed = parse(self.sources["orca"].get("updated_at")) or now
         items += runtime_items(sessions, self.fast, self.runs, observed, mem.setdefault("runtime_errors", {}))
+        try:
+            retries = lead_retry.rows(state_dir())
+        except (OSError, ValueError, TypeError, KeyError):
+            retries = []
+        for retry in retries:
+            if retry.get("session") in sessions and retry.get("status") in ("exhausted", "uncertain"):
+                items.append({"key": "lead-retry:" + digest(retry["run"], retry.get("last_attempt"), retry["status"]),
+                              "type": "lead_retry_failed", "session": retry["session"], "source": "lead-retry",
+                              "title": "Lead recovery needs attention", "detail": mask(
+                                  f"{retry['attempts']}/3 resume attempts · {retry.get('reason', '')}", 600),
+                              "at": iso(dt.datetime.fromtimestamp(retry["updated_at"], dt.timezone.utc))})
         items += decision_items(by_handle, root)
         # A task's project is the worktree its latest dispatch runs in (a released one is gone from Orca's list,
         # but its worktree id still carries the path).
@@ -1941,6 +1953,7 @@ class Fleet:
                            "status": t.get("status"), "deps": t.get("deps")} for t in self.runs["tasks"]],
                 "prs": sorted(prs, key=lambda p: p.get("updated") or "", reverse=True), "items": items,
                 "timeline": timeline[:300], "holds": held, "automations": self.automations, "monitors": monitors, "sources": self.sources, "me": self.me,
+                "lead_retries": [{**r, "reason": mask(r.get("reason"), 600)} for r in retries],
                 "counts": {t: sum(1 for i in items if i["type"] == t) for t in {i["type"] for i in items}}}
 
 
@@ -1990,7 +2003,8 @@ def mail_dispatch(m):
 
 # Only explicit provider error lines, not prose mentioning an old error or arbitrary failed shell commands.
 PROVIDER_ERROR = re.compile(r"^\s*(?:[■✗]\s*)?(?:Error:\s*)?(?:unexpected status\s+(?:401|403|429|500|502|503)\b"
-                            r"|429\s+Too Many Requests\b|(?:You've|You have) hit your usage limit\b)[^\n]*", re.I | re.M)
+                            r"|429\s+Too Many Requests\b|(?:You've|You have) hit your usage limit\b"
+                            r"|Selected model is at capacity\.)[^\n]*", re.I | re.M)
 
 
 def runtime_items(sessions, fast, runs, now, observations=None):
