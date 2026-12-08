@@ -321,7 +321,30 @@ Every attempt, refused or not, is appended to `sends.jsonl` (`text: "prompt appr
 
 The tree above is computed; Orca's `parentWorktreeId` is left alone by default. `orch-dash adopt` prints the parent each session would get. `orch-dash adopt --apply` writes it with `orca worktree set --parent-worktree`, only for sessions that have no parent yet, only when the config sets `adopt.write_orca_parent` to true, and logs each write with the previous value to `adoption.jsonl`. `orch-dash adopt --undo all` (or `--undo <worktree id>`) restores the logged values.
 
-### Files and configuration
+### Opt-in lead recovery
+
+The dashboard server can resume the **same local Codex lead** after a literal model-capacity error or a recognized connection-reset/closed/timeout error leaves its Goal stalled. This is disabled without explicit `lead_retry.targets` in the fleet config. Enabling a binding authorizes only `/goal resume` in that exact existing pane; it does not authorize another worker, model, account, session, merge, deployment, permission answer or retry of a refused action.
+
+```json
+{"lead_retry": {"targets": [{
+  "run": "<native Run id>", "terminal": "<native terminal handle>",
+  "worktree": "<native repo-id::path>", "runtime": "<local runtime id>",
+  "incarnation": "<terminal show incarnationId>", "session": "<native orcaSessionId>",
+  "generation": 1, "model_label": "<exact model label in the Codex footer>"
+}]}}
+```
+
+Obtain the pins from fresh local `orchestration run-list --full`, `terminal show`, `worktree ps` and `terminal read --screen` reads. `generation` is the Run's `consumer_generation`. A binding belongs to one fleet state store; do not configure independent stores to control the same pane. A changed runtime, session, incarnation, coordinator, generation or model label blocks recovery until the owner explicitly reviews and updates the binding.
+
+The independent recovery loop checks every 10 seconds, without blocking fleet collection. It verifies the identity and current gates twice before sending. Only a known idle native agent, a rendered `Goal stalled` footer and the known empty Codex prompt qualify. A working/waiting agent, explicit interruption or pause, draft, permission record, open local decision, native gate, unknown screen/error, login error, usage exhaustion or ambiguous 429 is never automatically resumed. Native reads use the local authenticated CLI; no other terminal's caller identity is forwarded. Unknown observations fail closed.
+
+Waits are 60, 180 and 600 seconds, in that order, with at most three attempts. The actual attempt can be later while a probe or scheduler is delayed. `lead-retry.json` stores the attempt history outside the repository; `lead-retry.lock` serializes controllers for that store. Intent is flushed before a send. A process crash during delivery or an ambiguous/missing input receipt stops automatic sends; inspect that same lead and the saved request id instead of blindly repeating input. Input acceptance is not recovery: the same lead must be observed pursuing its Goal. A newly stalled attempt needs evidence that the preceding turn started; without it, recovery stops as uncertain. A healthy turn clearing the error starts a new incident budget; merely restarting the dashboard or toggling config does not erase the counter.
+
+Fleet Overview shows status, attempts, next attempt time and reason. Exhausted or uncertain recovery also appears in Runtime alerts and Needs you. Native operations have no atomic compare-and-send option in this CLI: the two fresh preflights reduce races, but cannot exclude an owner changing the pane between the final read and input. Do not change or reuse an enabled pane; remove its binding before an intentional session/model change. Permission/merge/deploy gates remain enforced by their original owners.
+
+Disable by removing `lead_retry.targets` (or setting it to `[]`); the loop re-reads it before each pass. Do not delete an uncertain history file to force retries. The controller does not restart Orca, Codex or any product service, and never considers account quota exhausted merely because a model is busy.
+
+### Fleet files and configuration
 
 State lives outside every repository, in `$ORCH_FLEET_STATE` or `~/.local/state/agent-skills/dashboard/`:
 

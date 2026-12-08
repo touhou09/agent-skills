@@ -60,6 +60,7 @@ const ITEM = {
   worker_failed: ["Worker failed", "bad", "fail"],
   runtime_unverified: ["Runtime unverified", "warn", "alert"],
   agent_error: ["Agent error", "bad", "fail"],
+  lead_retry_failed: ["Lead recovery", "bad", "fail"],
 };
 const itemMeta = (t) => ITEM[t] || [t, "", "dot"];
 // What a session's kind reads as on screen -> [label, tone, icon]. kind itself stays as fleet.py wrote it (sort, adopt).
@@ -725,7 +726,18 @@ function fleetTickets() {
 
 // ------------------------------------------------------------ views
 
-const RUNTIME_ITEMS = new Set(["delivery_stalled", "worker_failed", "runtime_unverified", "agent_error"]);
+const RUNTIME_ITEMS = new Set(["delivery_stalled", "worker_failed", "runtime_unverified", "agent_error", "lead_retry_failed"]);
+
+function leadRetryCard(st) {
+  const byId = new Map((st.sessions || []).map((s) => [s.id, s]));
+  const rows = (st.lead_retries || []).filter((r) => inProject(byId.get(r.session)?.project));
+  if (!rows.length) return "";
+  return `<div class="card" data-src="orca"><div class="card-head"><h3>Lead recovery</h3><span class="aside">bounded automatic retry</span></div>
+    ${rows.map((r) => `<div class="item"><strong>${esc(byId.get(r.session)?.name || "Unavailable lead")}</strong>
+      <span>${esc(r.status)} · ${esc(r.attempts)}/3</span>
+      ${r.next_at != null && ["scheduled", "awaiting_resume"].includes(r.status) ? `<span>Next ${esc(new Date(r.next_at * 1000).toLocaleString())}</span>` : ""}
+      <div>${esc(r.reason || "")}</div></div>`).join("")}</div>`;
+}
 
 function runtimeCard(st) {
   const alerts = (st.items || []).filter((i) => RUNTIME_ITEMS.has(i.type) && inProject(i.project));
@@ -746,6 +758,7 @@ function fleetOverview(st) {
     </div>
     ${projectChips(st)}
     ${runtimeCard(st)}
+    ${leadRetryCard(st)}
     <div class="grid fill">
       <div class="card"><div class="card-head"><h3>Needs you</h3><span class="aside"><a class="go" href="#/fleet/inbox">Inbox ${icon("arrow")}</a></span></div>${itemList(st, items, { limit: 8 })}</div>
       ${ticketsCard()}
