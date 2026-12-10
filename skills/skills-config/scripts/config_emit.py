@@ -52,16 +52,18 @@ AUTOMODE_PATH = REPO / "skills" / "tune-automode" / "scripts" / "automode_rule.p
 # Where each agent-skills.json section is documented (key names, "a | b | c" values) and where its DEFAULTS live
 # (types). A dotted prefix maps a nested section to its own DEFAULTS.
 SECTIONS = {
-    "prs": (["skills/watch-prs/SKILL.md"],
+    "prs": (["skills/watch-prs/SKILL.md", *(f"skills/watch-prs/references/{n}.md" for n in
+                                                ("config", "owner-gate", "review-wait", "ready-to-merge", "scheduled-run"))],
             {"": "skills/watch-prs/scripts/prs.py", "notify": "skills/watch-prs/scripts/notify.py"}),
     "mentions": (["skills/watch-mentions/SKILL.md"], {"": "skills/watch-mentions/scripts/mentions.py"}),
-    "reap": (["skills/reap-resources/SKILL.md", "docs/pressure.md"],
+    "reap": (["skills/reap-resources/SKILL.md", "skills/reap-resources/references/config.md",
+              "skills/reap-resources/references/pressure.md", "docs/pressure.md"],
              {"pressure": "skills/reap-resources/scripts/pressure.py"}),
     "tracker": (["skills/use-tracker/SKILL.md", "skills/use-tracker/references/linear.md"], {}),
     "notes": (["skills/use-notes/SKILL.md"], {}),
     "reflect": (["skills/reflect/SKILL.md"], {}),
     "brief": (["skills/brief/SKILL.md"], {}),
-    "orchestrate": (["skills/orchestrate/SKILL.md"], {}),
+    "orchestrate": (["skills/orchestrate/SKILL.md", "skills/orchestrate/references/steps.md"], {}),
     "preview-watch": (["docs/preview-watch.md"], {"": "scripts/preview_watch.py"}),
     "share-server": (["docs/share-server.md"], {"": "scripts/share_server.py"}),
     "reap-hard": (["docs/reap-hard.md"], {"": "scripts/reap_hard.py"}),

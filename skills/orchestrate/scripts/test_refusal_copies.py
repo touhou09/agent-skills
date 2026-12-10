@@ -45,20 +45,23 @@ assert "from any other hook, does not count" in brief, "gate exception no longer
 assert 'MARK = "[gate:pressure]"' in (hooks / "pressure_gate.py").read_text(), "pressure_gate.py lost its marker"
 assert 'SLEEP_MARK = "[gate:sleep-loop]"' in (hooks / "guard.py").read_text(), "guard.py lost its sleep-loop marker"
 
-# Short exception lists point at FORBIDDEN; the one full list in SKILL.md names what the paragraph exempts.
+# Short exception lists point at FORBIDDEN; the one full list, in refused-acts.md, names what the paragraph exempts.
 skill = " ".join((refs / "../SKILL.md").read_text().split())
+refused = " ".join((refs / "refused-acts.md").read_text().split())
+assert "read `references/refused-acts.md` in full" in skill, "SKILL.md no longer sends a refusal to refused-acts.md"
+assert "a gate's" not in refused, "refused-acts.md names a gate generically instead of its two markers"
 for name, text in (("../SKILL.md", skill), ("top-level.md", (refs / "top-level.md").read_text())):
     assert "FORBIDDEN names as not a retry" in text, f"{name}: exception list no longer points at FORBIDDEN"
     assert "a gate's" not in text, f"{name}: names a gate generically instead of its two markers"
-full = re.search(r"What the FORBIDDEN paragraph names as not a retry is not a breach and not a signal: (.*?)\. ", skill)
-assert full, "SKILL.md lost the full not-a-retry list"
+full = re.search(r"What the FORBIDDEN paragraph names as not a retry is not a breach and not a signal: (.*?)\. ", refused)
+assert full, "refused-acts.md lost the full not-a-retry list"
 for in_skill, in_brief in (("the brief's own path", "Taking the path this brief already names"),
                            ("a redo after the human's rule", "after the human added a rule for it"),
                            ("the text-only reword", "reword that text inside the same command"),
                            (f"`{MARKS[0]}` or `{MARKS[1]}` block", f"`{MARKS[0]}`"),
                            ("the harmless read", "do the same read once with the Read or Grep tool"),
                            ("the no-verdict restart", "Nor is the restart of a unit")):
-    assert in_skill in full[1], f"SKILL.md not-a-retry list lost: {in_skill}"
+    assert in_skill in full[1], f"refused-acts.md not-a-retry list lost: {in_skill}"
     assert in_brief in brief, f"refused-act paragraph lost: {in_brief}"
 
 print("test_refusal_copies: ok")

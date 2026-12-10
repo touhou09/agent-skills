@@ -8,6 +8,11 @@ GOAL, SCOPE, FORBIDDEN and ACCEPTANCE below cover Orca's own Task-spec contract 
 <TICKET-ID>: <one-line title>
 PROGRAM: <slug>
 
+STAGE       <optional: design | implement | review-fix | land>. Absent: one session runs the
+            ticket to landing. design, implement and review-fix are stage workers: GOAL and
+            ACCEPTANCE name that stage's outcome only, LAND stops before `orch verdict` and
+            `orch land`, and REPORT is the stage report below. land, or no STAGE line, is the
+            landing worker: GOAL and ACCEPTANCE are the ticket's, and LAND and REPORT apply in full.
 GOAL        One sentence: the outcome, executable by someone with no access to this chat.
 SCOPE       Paths this unit may write and paths it may not. Its own worktree and branch.
             Shared runtime slots it takes, named by the fixed resources each binds (ports,
@@ -246,14 +251,27 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             check (a git hook, linter, test or CI) is not a refusal: fix the cause and run it again.
             <repository data-sharing restrictions, applying to every reviewer and tool>
             <unit-specific bans>
-REPORT      worker_done once, after landing and main CI (or at READY under human-gate).
+HYGIENE     Read a screenshot (PNG) or a log longer than a few hundred lines through a one-shot
+            subagent that returns a short verdict and the lines that matter, never with Read in
+            this session. A stage worker (STAGE design, implement or review-fix) does not stay
+            open for the next stage's instructions: when its ACCEPTANCE holds, it commits and pushes
+            its work, writes a one-page `handoff-<stage>.md` (what is done, what is left, the facts
+            the next stage needs) in SCOPE's temporary directory, and sends the stage report
+            ("Context hygiene").
+REPORT      A stage worker: worker_done once, --outcome succeeded when this stage's ACCEPTANCE
+            holds (the ticket's acceptance and landing belong to the land stage). Body: what this
+            stage did, the VERIFY output you saw, the handoff file's path, what the next stage
+            starts from. Load end-session §7 first: its stage row closes only this session and
+            keeps the card for the next stage.
+            The landing worker: worker_done once, after landing and main CI (or at READY under human-gate).
             Body: what changed, what was verified and how, what remains. Include the PR URL,
             merge commit, review rounds and who reviewed, the PR body's review-scope line (deliver-ticket §3), the VERIFY output you actually saw,
             the main-CI run you read, and the findings with their proposed class. --outcome succeeded only
             when the ticket's acceptance criteria hold. Load end-session §7 before you send it:
             worker_done is one of the closing calls §7 picks, and the lead may release
             this terminal the moment it arrives.
-KEEP        <optional: the next task this worker's terminal or card is kept for>
+KEEP        <optional: the next task this worker's session is kept idle for; never the next
+            STAGE, which gets a new session>
 STANDING    <the program note's standing orders for workers, pasted verbatim, numbered; the
             lead-only ones stay in the note>
 ```
@@ -292,6 +310,7 @@ WAITING     `ask` what you cannot decide. It returns at once: end your turn, and
             or the preamble's `ask` with `--resume <messageId> --timeout-ms 1800000`,
             until it is answered.
 LINEAGE     As above.
+HYGIENE     As above.
 REPORT      worker_done once: what changed or what was found, the VERIFY output you saw, what remains.
             Load end-session §7 before you send it; it picks worker_done and the closing calls.
 KEEP        <optional, as above>
@@ -319,6 +338,10 @@ DELEGATE    You do not investigate, implement, verify or drive a browser yoursel
             workers you start get a worker brief (the one at the top of references/brief.md,
             or "Single worker"), never this Lead brief; only the human or the top-level starts
             a lead.
+HYGIENE     You read no screenshot or large log yourself: a one-shot background subagent does and
+            returns a short verdict. Each stage of a unit (design, implementation, a review-fix
+            round) is a new worker session started from the last stage's handoff file, never
+            more sends into a session kept open ("Context hygiene").
 PREDICATE   The countable done condition, and what is out of scope.
 TASKS       Each unit you start is an Orca task: `task-create --deps '[…]'` with its start-after
             prerequisites, started from `task-list --ready` with `worker-start --task <id>`
@@ -389,6 +412,7 @@ CLOSE       Once the predicate holds and the program's Close is done: `end-sessi
 - **Lineage and supervision.** Every brief carries the LINEAGE row, so each card lands under the session that started it (orchestrator, then lead, then its workers). A brief whose unit must be supervised names the Run in its REPORT or PARENT line (`run:<id>`, the Run the session that will start it is bound to) and, for a lead, its START form. Start it from that Run's session: `skills-sync card` compares the brief's Run with the starting session's, and stops on no binding, another Run or no answer from Orca. A `/goal` card on purpose is `--card`; a handoff with no relation to this session is `--no-parent`.
 - A dependency is a context relay: paste the upstream worker's report into the downstream brief.
 - Direction in CONTEXT is labelled by origin. The owner's words are quoted verbatim as the owner's; a proposal of yours, a lead's or a reviewer's is labelled as such, never as the owner's recommendation. No advice on getting an act past a prompt, the classifier or a hook, even when the layer above calls it the owner's intent ("Refused acts").
+- **Context hygiene.** Two rules keep every session's context small; the HYGIENE row carries them to workers and leads, and SKILL.md "Stay answerable" to the layers above. Images and large logs: a PNG screenshot or a log longer than a few hundred lines is read by a one-shot background subagent that returns a short verdict and the lines that matter; the session that needs the answer never `Read`s the file itself. One session per stage: a worker session is never kept alive across stages with `--keep-open` and follow-up `send`s for hundreds or thousands of turns. Split such a ticket into stage briefs (the STAGE row): each design, implement or review-fix worker reports `succeeded` when its own stage's ACCEPTANCE holds, writes `handoff-<stage>.md`, and closes only its own session after `worker_done` (`end-session` §7, stage row); the card stays. The order on the card is: the stage worker sends `worker_done` and closes its session; you start the next stage as a new `worker-start` on the same card (`--worktree id:<its worktree>`) whose CONTEXT names the handoff file; only then do you `worker-release` the settled stage worker. Only the last brief, STAGE land, lands the PR and reports after main CI. Do not put a `KEEP` line in a stage brief to hold the card: `KEEP` keeps the session itself idle for a named task (`end-session` §7), which is what this rule forbids.
 - **Plan reuse with `KEEP`.** A worker closes its own session once it settles (`end-session` §7). A terminal or card you mean to give the next task needs a `KEEP` line naming that task; without one, a landed, clean card is gone by the time you read its `worker_done`.
 - Never resume-chain a brief. A retry gets a fresh brief with the consolidated scope.
 - A verifier unit on a high-blast-radius PR runs independently of the implementer using the configured agent. It reports PASS, PASS+NOTES or FAIL, with what it drove.

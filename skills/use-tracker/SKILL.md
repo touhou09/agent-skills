@@ -1,6 +1,6 @@
 ---
 name: use-tracker
-description: "Use for any ticket operation in Linear, Jira or a local Markdown ticket folder — reading, searching, filing, labeling, commenting, relating, moving — or when a skill or script needs ticket data. Routes through the active tracker adapter and holds the conventions every skill shares. What a new ticket says is write-ticket's."
+description: "Use for any ticket operation in Linear, Jira or a local Markdown ticket folder — reading, searching, filing, labeling, commenting, relating, moving — or when a skill or script needs ticket data. What a new ticket says is write-ticket's."
 ---
 
 # use-tracker

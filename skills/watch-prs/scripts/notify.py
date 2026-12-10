@@ -14,7 +14,7 @@ Run under a background shell so the exit wakes the session.
 seed records every current notification as seen and prints the count; watch seeds by itself when no
 seen file exists, so the first run does not dump the backlog.
 Read-only: it never marks a notification read and never writes to GitHub.
-Config: ~/.claude/agent-skills.json → "prs" → "notify" (see SKILL.md); the "prs" repo scope applies too.
+Config: ~/.claude/agent-skills.json → "prs" → "notify" (see references/scheduled-run.md); the "prs" repo scope applies too.
 State: <--state or $AGENT_SKILLS_STATE or ~/.local/state/agent-skills>/prs/notify-seen.txt, keys only.
 """
 import json, os, pathlib, re, subprocess, sys, time
