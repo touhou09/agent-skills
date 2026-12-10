@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Watch this machine's load and reap what is safe before it slows down (reap-resources SKILL.md "Pressure").
+"""Watch this machine's load and reap what is safe before it slows down (reap-resources references/pressure.md).
 
 Usage:
   pressure.py check [--json] [--set KEY=WARN,DANGER]...

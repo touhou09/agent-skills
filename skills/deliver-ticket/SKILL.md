@@ -58,25 +58,10 @@ edit.
 
 **Findings outside the ticket.** Work turns up things the ticket did not ask for — a latent
 bug, a missing validation, a contract inconsistency. Decide yourself, at the moment you find
-it, and never end a turn on "말씀 주시면 티켓으로 만들겠습니다":
-
-- Fixable in this diff and inside the ticket's scope → fix it here.
-- Otherwise classify it against the exit condition: the parent epic's `✅ 완료 조건`, or this
-  ticket's acceptance criteria when it has no parent (`use-tracker`, "Exit condition";
-  principle **Work to an Exit Condition**).
-  - NOW (an exit item needs it, or a reproduced correctness, security or data defect in what
-    this work shipped) → file it with `write-ticket` as a follow-up (its approval gate does
-    not apply, its follow-up format does); search the tracker first so you do not duplicate
-    one. One ticket per independent diff; findings that must land together share one.
-  - LATER → one line on the deferred list with its revisit trigger. No ticket.
-  - DROP (speculative, not reproduced, already covered, out of scope) → one line with the
-    reason in the worklog. No ticket.
-- Inside a program (the brief has a `PROGRAM:` line), file nothing: put each finding with
-  your proposed class in the `worker_done` body, and the lead classifies and files.
-
-Report "N/M 완료 조건 충족" for the parent when there is one, name every ticket you filed with
-the exit item it serves, and list the LATER and DROP lines. The user's review happens on the
-ticket and the deferred list, not in chat.
+it, and never end a turn on "말씀 주시면 티켓으로 만들겠습니다": fix it here when it fits this diff and the
+ticket's scope, else class it NOW, LATER or DROP against the exit condition; inside a program, file nothing and
+put each finding with its proposed class in the `worker_done` body. The classes, what each files and what to
+report: [references/findings.md](references/findings.md).
 
 ## 3. Review
 
@@ -154,27 +139,13 @@ Before pushing, run **both**:
   be safely tested within authorization, report that example as NOT VERIFIED with the reason;
   a prose review alone is not E2E evidence
 
-Use the repository's existing verification skill or harness when it fits the affected
-surface. If none exists, run the appropriate direct checks and retain their evidence.
-Create or maintain a reusable verification skill only when requested or useful within the
-agreed scope; its absence does not block otherwise adequate verification. This changes the
-packaging of verification, never its required coverage or evidence. An existing verification
-skill or harness that cannot drive the changed feature or describes it incorrectly must be
-reported as `verify skill stale: <feature>` (or `verification harness stale: <feature>`).
-Repair it within scope or report the unresolved gap and use direct checks that prove the same
-acceptance criteria; never claim a pass from a stale harness.
+Use the repository's existing verification skill or harness when it fits the affected surface. One that cannot
+drive the changed feature is reported as `verify skill stale: <feature>` and never trusted for a pass
+([references/ship.md](references/ship.md) "Verification skills").
 
 After the test suite and E2E check, push and open a PR with `gh pr create` in the draft/ready state the user requested.
-In an Orca card, once it returns, as its own Bash call (never chained to `gh pr create` with `&&`: a refusal takes every act in the call with it):
-`orca worktree set --worktree current --workspace-status in-review --json`
-(the card's board column; Orca links the PR to the card by itself, from the branch, so no `--pr`).
-`Closes #n` links a GitHub issue; a Linear ticket ignores it, so attach the PR to the ticket
-with `orca linear attach --current --url <pr> --title "PR"` when the card links a Linear issue
-(`linkedItems` in `orca worktree current --json`, set by the card's `--reference`), else
-`orca linear attach <ID> --url <pr>`. Move the ticket at each milestone as `use-tracker`
-"Milestones" says: its `PR:` line now, `review` when you request a review. A review request
-is not made until `gh pr view <n> --json reviewRequests,assignees` lists the reviewer:
-`gh pr edit --add-reviewer` can exit 0 without adding anyone.
+Then mark the Orca card in review, attach the PR to the ticket and move the ticket's milestones; the commands, and
+the check that a review request really added the reviewer: [references/ship.md](references/ship.md) "Opening the PR".
 
 **The PR body is a briefing, not the lab notebook**: `## 왜`, `## 범위`, `## 트레이드오프`,
 `## 영향 범위`, and the required `## 검증`, within about 40 lines, titled
@@ -204,13 +175,9 @@ change people see adds screenshots and the lead's verdict on them, never a wait 
 [references/visual-evidence.md](references/visual-evidence.md). In a program `orch land` refuses a PR
 whose comment lacks either.
 
-**A green check is not evidence.** Confirm from logs that the step actually ran
-(`gh run view <id> --log`) — a skipped step, a rate-limited reviewer, and a real pass all
-look identical in the checks list. Read a failed run with `gh run view <id> --log-failed`
-first. Download logs and artifacts into an explicitly scoped system temporary directory,
-outside git worktrees (`gh run download -D <temporary-directory>`). A standalone card also
-resolves the platform temporary root and names its task-specific download directory before
-use; never expand an unset temporary-root variable into an absolute destination.
+**A green check is not evidence.** Confirm from logs that the step actually ran (`gh run view <id> --log`): a
+skipped step, a rate-limited reviewer and a real pass look identical in the checks list. Reading a failed run, and
+where logs and artifacts go (a scoped temporary directory outside git worktrees): [references/ship.md](references/ship.md) "Reading CI".
 
 **Report each check as VERIFIED, NOT VERIFIED or INCONCLUSIVE** — in 검증, the sticky comment
 and the completion comment. Inconclusive, or a pass on the wrong surface, is not a pass; name
@@ -250,23 +217,10 @@ Then land it. How depends on where you run:
   (`end-session` §7).
 - **A standalone card** merges its own verified PR unless the user set a hold. Under auto
   mode that merge runs unasked only when the user's `autoMode.allow` has a rule for this
-  repository's merges (`orchestrate` Frame, "Check the permission chain"); without one the
-  classifier asks or refuses, and a refusal is reported, not retried in another form
-  (`orchestrate` `references/brief.md` FORBIDDEN). When the
-  ticket, the brief or the project's standing orders name a merge procedure (a merge queue,
-  a landing order, an exclusive lane), follow that procedure instead of merging at will.
-  Otherwise merge when the PR is ready at its current head — CI green (read the log), review
-  done, no conflict — whether or not it is behind. Spend one minute first on
-  `git diff --name-only <CI base>..origin/main`: if it touches a contract or test premise this
-  PR relies on, merge main in and let CI rerun. Do not rebase only because the branch is behind.
-  Checks green but `mergeStateStatus` BLOCKED: before concluding a review is missing, look for a
-  required check whose run at the current head was cancelled (`gh run list --commit <head sha>`;
-  concurrent events cancel one another) and rerun it with `gh run rerun <id>`. Only in a
-  repository whose branch protection or ruleset requires a review may an approved PR still
-  waiting on checks get `gh pr merge <n> --auto --match-head-commit <approved sha>`; before
-  pushing a new head to it, run `gh pr merge <n> --disable-auto` so that head does not land
-  unreviewed. Once it has merged that way, read its CI logs all the same (§5, "A green check is not evidence"). Elsewhere merge by
-  hand once it is ready.
+  repository's merges; without one a refusal is reported, not retried in another form. A merge
+  procedure the ticket, the brief or the standing orders name (a merge queue, a landing order, an
+  exclusive lane) wins over merging at will. Before you merge, read
+  [references/merge.md](references/merge.md): when the PR is ready, a BLOCKED merge state, and when `--auto` is allowed.
 
 ```bash
 gh pr merge <n> --squash --delete-branch      # the merge method the repo allows; not for a stack, which lands with merge-async (§5)

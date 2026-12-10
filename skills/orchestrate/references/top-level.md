@@ -79,6 +79,7 @@ Your reports and actions cover what you, your leads and their cards own (the ros
 
 ## Starting a worker
 
+- Context hygiene binds this session too: no screenshot or large log is read here (a one-shot background subagent reads it and returns a short verdict), and no worker or lead session is kept open across stages for follow-up sends; each stage starts as a new session from the last one's handoff file (SKILL.md "Stay answerable", `references/brief.md` "Context hygiene").
 - `worker-start` returning `outcome_unknown`, `turn_start_unobserved` or a readiness timeout means "not confirmed", not success. Read the screen as below before any retry: a retry types into whatever is waiting there.
 - Confirm the start from a background subagent, never a foreground loop. It reads `orca terminal read --screen` (the default stream read never showed the trust prompt) until one of these shows:
   - Claude working or idle on the task: done.
@@ -120,7 +121,7 @@ When the human approves an act of the kind below together with the work, it goes
 
 ## Heartbeat and periodic report
 
-Between the human's messages you wake on mail, PR events, background tasks you started and dashboard decision answers. A heartbeat is a session-only recurring job (`CronCreate`) that wakes you on a schedule to keep the work moving and report it. Jobs fire only while your session is idle, so the session that owns one never runs under `/goal`: the Stop hook would keep its turn from ending and every wake would queue behind it. Cards you start still begin with `/goal` (`dispatch-card` §2); a lead under `/goal` keeps its background `orch wait` instead of a heartbeat. A heartbeat is optional: when the inbox wait and an automation (the `watch-prs` round, for one) already wake you on every event that needs you and the human set no reporting schedule, skip it, since each wake re-reads the whole context even when nothing changed, and report when an event or the human asks. Without it, a lead that has gone silent is noticed only through `orch watch-cards` (SKILL.md Drain, "Watch the cards' screens").
+Between the human's messages you wake on mail, PR events, background tasks you started and dashboard decision answers. A heartbeat is a session-only recurring job (`CronCreate`) that wakes you on a schedule to keep the work moving and report it. Jobs fire only while your session is idle, so the session that owns one never runs under `/goal`: the Stop hook would keep its turn from ending and every wake would queue behind it. Cards you start still begin with `/goal` (`dispatch-card` §2); a lead under `/goal` keeps its background `orch wait` instead of a heartbeat. A heartbeat is optional: when the inbox wait and an automation (the `watch-prs` round, for one) already wake you on every event that needs you and the human set no reporting schedule, skip it, since each wake re-reads the whole context even when nothing changed, and report when an event or the human asks. Without it, a lead that has gone silent is noticed only through `orch watch-cards` (`references/steps.md` Drain, "Watch the cards' screens").
 
 The cron prompt is the only context a wake gets, so it carries everything:
 
@@ -135,7 +136,7 @@ Schedule rules:
 - Pick a minute off :00 and :30 (`7 * * * *`, not `0 * * * *`). A recurring job fires up to 10% of its period late (at most 15 minutes); choose the interval with that slack in mind.
 - A recurring job expires 7 days after it is created: it fires once more, then is gone. Write the expiry date into the prompt, on the last day before it create the replacement, then `CronDelete` the old one, and tell the human about the limit when you first create it.
 - When the standing instruction changes, create a new job with the new prompt, then `CronDelete` the old one. Keep one heartbeat per session; `CronList` shows what is live.
-- A heartbeat, when you keep one, does not replace the one inbox wait (SKILL.md Drain, "One inbox wait, always"); on every wake check first that the wait and `orch watch-cards` (SKILL.md Drain, "Watch the cards' screens") are alive.
+- A heartbeat, when you keep one, does not replace the one inbox wait (SKILL.md Drain, "One inbox wait, always"); on every wake check first that the wait and `orch watch-cards` (`references/steps.md` Drain, "Watch the cards' screens") are alive.
 
 ## Messages to a chat
 

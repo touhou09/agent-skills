@@ -37,7 +37,7 @@ it runs nothing, and the round only forwards the lines: worker-start works only 
 to the Run. schedule prints the
 `orca automations create` command (`edit <id>` with --edit), its steps built from the configured kinds, and
 runs it only with --write.
-Config: ~/.claude/agent-skills.json → "prs" (see SKILL.md). State: <--state or $AGENT_SKILLS_STATE>/prs
+Config: ~/.claude/agent-skills.json → "prs" (see references/config.md). State: <--state or $AGENT_SKILLS_STATE>/prs
 (default ~/.local/state/agent-skills/prs). The ledger holds keys, node ids and timestamps, never PR text.
 Slack review requests come from watch-mentions' seen ledger (<state>/mentions/seen.json, rows of
 category review with a `pr`); a missing ledger means GitHub only.
