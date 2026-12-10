@@ -17,6 +17,7 @@ it), then pick the row:
 |---|---|
 | Outcome `succeeded`; `isMainWorktree: false` and §4's Remove row holds (clean tree apart from its build caches and regenerated copies, the work on `origin/main`, no open PR); no other agent terminal on the card; no `ask` or `orch decide` question waiting; the brief has no `KEEP` line | The report text, `worker_done` as its own call, then, once its output shows `"ok": true`, `orca worktree rm --worktree current --json` (`--run-hooks` per §4). The card's terminals, the setup one included, go with it. |
 | The same, but `isMainWorktree: true` or another agent works on the card | The report text, `worker_done` as its own call, then, once its output shows `"ok": true`, `orca terminal close --terminal $ORCA_TERMINAL_HANDLE --json`: only this session goes. |
+| Outcome `succeeded`; the brief's `STAGE` line is design, implement or review-fix; the work is committed and pushed, so the tree is clean apart from build caches; the handoff file is written; no `ask` or `orch decide` question waiting | The report text naming the handoff file, `worker_done` as its own call, then, once its output shows `"ok": true`, `orca terminal close --terminal $ORCA_TERMINAL_HANDLE --json`: only this session goes. The card stays, open PR or not, for the next stage's new session. |
 | Anything else: outcome `failed` (the orchestrator or lead that dispatched it retries on this card), an open PR (READY under human-gate, a review still running), a `KEEP` line, a question waiting, a dirty tree | `worker_done` naming what holds the card, as its own call, then close the card's setup terminal with `skills-sync close-setup <card path>` in the background (it can wait up to 30 minutes; never chain it before `worker_done` with `;` or `&&`), and idle. Never `AskUserQuestion`: nobody sees it. |
 
 - **The close waits for the send.** Calls in one message run together, so a `worker_done` and a
@@ -31,7 +32,9 @@ it), then pick the row:
   `worker_done` a send without `--to` finds no Run), then
   `orca terminal close --terminal $ORCA_TERMINAL_HANDLE --json`. The orchestrator or lead above it
   puts the card to the human and does not remove it: its own rm would be the refused act run by another session.
-- **`KEEP`** is the brief's opt-out: the orchestrator or lead above it plans to reuse this terminal or card.
+- **`KEEP`** is the brief's opt-out: the orchestrator or lead above it plans to reuse this session,
+  so the session stays idle with its card. A stage brief has no `KEEP` line: the next stage runs in
+  a new session on the same card, and the stage row keeps the card without this session.
 - **An open PR** keeps the worker only until it lands. A later wake (a review fix, a message)
   runs this table again and closes if the PR has merged or closed since. Nothing else wakes an
   idle worker; the `SETTLED` sweep of the session above it is the backstop.

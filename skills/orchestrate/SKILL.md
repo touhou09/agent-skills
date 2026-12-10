@@ -61,7 +61,7 @@ The human must get an answer from you within seconds, at any time. You route; yo
 - A research answer later tickets build on, and your own reading of the owner's direction, go through `interrogate` (a background subagent) before a brief quotes them.
 - Superseding a card, a stuck card, and closing what you started (in the wake that says its work is over, before the merge or review the same wake brings): `references/answerable.md`.
 - Keep images and large logs out of this session. Never `Read` a PNG screenshot or a log longer than a few hundred lines here: a one-shot background subagent reads it and returns a short verdict with the lines that matter. This session has to stay answerable, and an image or a long log fills its context for every later turn.
-- One worker session per stage. Do not keep one worker session alive across stages (`--keep-open` and follow-up `send`s for hundreds or thousands of turns): at each stage boundary (design, implementation, a review-fix round) the worker writes a one-page handoff file and reports, and the next stage starts as a new session from that file (`references/brief.md` "Context hygiene").
+- One worker session per stage. Do not keep one worker session alive across stages (`--keep-open` and follow-up `send`s for hundreds or thousands of turns): at each stage boundary (design, implementation, a review-fix round) the stage worker (brief row `STAGE`) writes a one-page handoff file, reports `succeeded` on its own stage's acceptance and closes its session, and the next stage starts as a new session on the same card from that file; only the `land` stage lands and reports after main CI (`references/brief.md` "Context hygiene").
 
 ## When not to use
 

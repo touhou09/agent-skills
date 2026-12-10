@@ -105,7 +105,8 @@ itself as the last step of its task: only the closing calls follow `worker_done`
 nothing runs after them. **Before you send `worker_done`, read [references/worker-close.md](references/worker-close.md)
 in full**: it picks the turn's last calls by real state, and holds the rules that keep the card safe. The
 close waits for the send's `"ok": true`; a refused `worktree rm` is never run again in any form, by any tool,
-script or session; `KEEP`, an open PR, a waiting question or a dirty tree keeps the card. Never
+script or session; `KEEP`, an open PR, a waiting question or a dirty tree keeps the card; a finished
+`STAGE` (design, implement, review-fix) closes only this session and keeps the card. Never
 `AskUserQuestion`: nobody sees it.
 
 ## 8. A dispatched card closes itself when its brief is done
