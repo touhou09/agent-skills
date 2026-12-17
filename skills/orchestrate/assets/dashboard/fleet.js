@@ -754,12 +754,20 @@ async function loadTicketDetail(dialog, area, id) {
   }
 }
 
+function ticketVisible(el, board) {
+  const r = el.getBoundingClientRect(), bounds = board.getBoundingClientRect();
+  const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+  return r.bottom > top && r.top < innerHeight && r.right > bounds.left && r.left < bounds.right;
+}
+
 // Polling replaces the board DOM. Restore against the current card, never a detached opener.
 function rememberTicketBoard(id) {
   const main = document.querySelector(".main"), board = document.querySelector(".kb");
   if (!board) return;
   const top = main.scrollTop, left = board.scrollLeft;
   const control = id ? null : document.activeElement?.closest(".kb-title,.kb-move,.kb-top a");
+  // A poll must not scroll back to a control the user already scrolled away from.
+  const reveal = id || (control && ticketVisible(control, board));
   const key = id || control?.closest("[data-kb-id]").dataset.kbId;
   const target = control?.matches("select") ? ".kb-move" : control?.matches("a") ? ".kb-top a" : ".kb-title";
   return () => {
@@ -770,7 +778,7 @@ function rememberTicketBoard(id) {
     if (key && !document.querySelector(".kb-detail[open]")) {
       const opener = document.querySelector(`[data-kb-id="${CSS.escape(key)}"] ${target}`);
       (opener || document.querySelector("#view")).focus({ preventScroll: true });
-      if (opener && target === ".kb-move" && opener.dataset.kbFrom !== control.dataset.kbFrom) {
+      if (opener && reveal && !ticketVisible(opener, current)) {
         opener.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
     }
@@ -828,7 +836,8 @@ function ticketCard(t, urls, targets) {
 async function moveTicket(id, from, to, undo = false) {
   const cols = (F.tickets || {}).columns || [], src = cols.find((c) => c.state === from);
   const i = src ? src.tickets.findIndex((t) => t.id === id) : -1;
-  if (from === to || F.kbBusy || i < 0 || !to) return;
+  // A poll can move or remove the source mid-drag. Flush even if the drop no longer applies.
+  if (from === to || F.kbBusy || i < 0 || !to) { renderView(); return; }
   // An Undo into a column the move emptied: back before the done columns until the next poll orders it.
   let dst = cols.find((c) => c.state === to);
   if (!dst) cols.splice(Math.max(0, cols.findIndex((c) => TICKET_DONE.includes(c.state))), 0, dst = { state: to, tickets: [] });
@@ -2051,8 +2060,6 @@ document.addEventListener("drop", (e) => {
   const d = F.kbDrag;
   F.kbDrag = null;
   kbClear();
-  // Even a no-op drop must flush a redraw deferred during the drag.
-  if (d.from === col.dataset.kbCol || F.kbBusy) renderView();
-  else moveTicket(d.id, d.from, col.dataset.kbCol);
+  moveTicket(d.id, d.from, col.dataset.kbCol);
 });
 document.addEventListener("change", (e) => { const s = e.target.closest && e.target.closest("select[data-kb-move]"); if (s) moveTicket(s.dataset.kbMove, s.dataset.kbFrom, s.value); });
