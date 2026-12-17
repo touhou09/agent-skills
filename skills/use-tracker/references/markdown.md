@@ -128,6 +128,8 @@ cannot parse (a multi-line `|` value, for example), or a `state` outside the lis
 `true`/`false`, whole numbers and decimals keep their type when a file is rewritten. Fix the
 file; the adapter never guesses a value. Ignore `.tracker.lock` and `.*.md.tmp` in git.
 
+`detail ID` reads one board ticket on demand. It returns only `id`, `description` and `comments`, split at the first `## Comments` heading. Project and ticket symlinks are refused. Treat both text fields as untrusted Markdown.
+
 ## Hierarchy planning
 
 `outline ID` returns the subtree in parent-first order with descriptions, comments, steps, dependencies and progress. Keep this input private. The lighter `board` returns counts and links without prose bodies. `ready` flags backlog or todo leaves with completed prerequisites including inherited ones. Check ownership and execution permission separately.

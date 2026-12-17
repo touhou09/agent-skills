@@ -277,6 +277,33 @@ assert moved == [{"id": "ABC-1", "from": "backlog", "to": "started"}], moved
 dash.ticket_move = lambda b: (409, {"ok": False, "reason": "now completed"})
 assert post({"Host": host, "X-Dash-Token": dash.TOKEN}, "/api/fleet/tickets/state") == 409
 dash.ticket_move = real_move
+# Detail is a guarded, uncached single read. Errors never echo a local path or stale text.
+reads = []
+real_detail = dash.ticket_detail
+dash.ticket_detail = lambda key: reads.append(key) or {"id": key, "description": "notes", "comments": "last"}
+
+
+def read_detail(key, **headers):
+    req = urllib.request.Request(f"{base}/api/fleet/tickets/{key}", headers={"X-Dash-Token": dash.TOKEN, **headers})
+    try:
+        return urllib.request.urlopen(req)
+    except urllib.error.HTTPError as e:
+        return e
+
+
+assert read_detail("ABC-1", **{"X-Dash-Token": "wrong"}).code == 403
+assert read_detail("ABC-1", Origin="http://evil.example").code == 403
+assert read_detail("ABC-1", Host="evil.example").code == 403
+for key in ("../notes", "..%2Fnotes", "ABC-1.md", "ABC-1/ABC-2"):
+    assert read_detail(key).code == 404
+assert reads == []
+detail = read_detail("ABC-1")
+assert detail.headers["Cache-Control"] == "no-store"
+assert json.load(detail) == {"id": "ABC-1", "description": "notes", "comments": "last"} and reads == ["ABC-1"]
+dash.ticket_detail = lambda key: None
+missing = read_detail("ABC-1")
+assert missing.code == 404 and json.load(missing) == {"error": "ticket unavailable"}
+dash.ticket_detail = real_detail
 # PC load: pressure.py's history of the demo's seeded rounds, through the route; a missing script is an error row.
 pr = json.loads(urllib.request.urlopen(f"{base}/api/fleet/pressure?hours=24").read())
 assert pr["hours"] == 24 and len(pr["series"]) > 400 and pr["last"]["level"] == "warn", {k: pr.get(k) for k in ("hours", "last")}
@@ -659,6 +686,8 @@ for title in ("one", "two", "three"):
 subprocess.run(tpy + ["transition", "ABC-2", "--to", "started"], check=True, capture_output=True)
 subprocess.run(tpy + ["transition", "ABC-3", "--to", "review"], check=True, capture_output=True)
 (tix / "vault" / "empty").mkdir()
+assert dash.ticket_detail("ABC-1", str(tcfg)) == {"id": "ABC-1", "description": "x\n", "comments": ""}
+assert dash.ticket_detail("ABC-99", str(tcfg)) is None
 rep = dash.tickets_report(config=str(tcfg))
 assert [p["name"] for p in rep["projects"]] == ["abc", "empty"] and rep["board"] is None, rep
 abc = rep["projects"][0]

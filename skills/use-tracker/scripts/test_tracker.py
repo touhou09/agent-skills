@@ -989,6 +989,31 @@ class MarkdownCli(unittest.TestCase):
         self.env.config({"tracker": {"adapter": "linear"}})
         self.assertIn("projects", self.fail("projects"))
 
+    def test_detail_reads_only_one_board_ticket(self):
+        prose = "## Notes\n- [x] one\n- [ ] two\n\n"
+        comments = "\n### First\n\nhello\n\n### Last\n\n끝\n"
+        text = "---\nstate: blocked\n---\n" + prose + "## Comments" + comments
+        self.write("abc/ABC-1.md", text)
+        self.write("abc/ABC-2.md", "---\nstate:\n---\nsecond\n")
+        self.write("abc/ABC-3.md", "---\ntitle: no state\n---\nprivate\n")
+        self.write("abc/abc-4.md", text)
+        self.write("abc/ABC-5.md", "---\nparent: [1,2]\nstate: todo\n---\n")
+        self.write("abc/notes.md", text)
+        board = json.dumps(self.ok("board"))
+        for word in ("description", "comments", "Notes", "hello", "second"):
+            self.assertNotIn(word, board)
+        self.assertEqual(self.ok("detail", "ABC-1"), dict(id="ABC-1", description=prose, comments=comments))
+        self.assertEqual(self.ok("detail", "ABC-2"), dict(id="ABC-2", description="second\n", comments=""))
+        self.assertEqual(self.read("abc/ABC-1.md"), text)
+        os.unlink(self.path("abc/ABC-1.md"))
+        os.symlink("notes.md", self.path("abc/ABC-6.md"))
+        os.symlink(self.path("abc"), self.path("xyz"))
+        self.write("abc/XYZ-1.md", text)
+        for name in ("ABC-1", "ABC-3", "ABC-4", "ABC-5", "ABC-6", "XYZ-1", "../abc/ABC-2", "notes.md", "ABC-2\n"):
+            self.fail("detail", name)
+        self.env.config({"tracker": {"adapter": "linear"}})
+        self.assertIn("markdown", self.fail("detail", "ABC-2"))
+
     def test_board_lists_what_board_base_shows(self):
         for title in ("one", "two"):
             self.ok("create", "--project", "abc", "--title", title, "--body-file", self.body, "--label", "x")

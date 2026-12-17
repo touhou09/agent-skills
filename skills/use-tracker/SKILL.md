@@ -61,6 +61,7 @@ python3 $T label ID --add L [--add L2]
 python3 $T comment ID --body-file F
 python3 $T transition ID --to started|review|completed|canceled
 python3 $T projects   # markdown only: {"projects": [{"name", "key"}], "board": url or null}
+python3 $T detail ID   # markdown: one board ticket, description and comments only
 python3 $T outline ID  # markdown subtree including comments
 python3 $T plan --project P --file F [--apply KEY]  # markdown preview or approved subset
 python3 $T check ID --step TEXT  # markdown checklist

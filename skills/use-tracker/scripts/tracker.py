@@ -9,6 +9,7 @@ Markdown folder (one file per ticket, one subfolder per project).
     tracker.py [...] label ID --add L [--add L2]
     tracker.py [...] comment ID --body-file F
     tracker.py [...] transition ID --to started|review|completed|canceled
+    tracker.py [...] detail ID                     (markdown only: one board ticket with comments)
     tracker.py [...] outline ID                    (markdown only: subtree including comments and progress)
     tracker.py [...] plan --project P --file F [--apply KEY ...]  (markdown only, preview by default)
     tracker.py [...] check ID --step TEXT           (markdown only: check one planned step)
@@ -27,6 +28,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -806,6 +808,32 @@ class MarkdownAdapter:
             return {}
         return {i["id"]: i for i in self._tickets(folder, any_state=True)}
 
+    def detail(self, issue_id):
+        """Read just the requested board file, without following project or ticket symlinks."""
+        if not TICKET_ID.fullmatch(issue_id):
+            raise TrackerError("invalid ticket id")
+        folder = self._key_dir(issue_id.rsplit("-", 1)[0])
+        if not folder or not NAME.fullmatch(os.path.basename(folder)):
+            raise TrackerError("unknown project")
+        name = issue_id + ".md"
+        # Check exact spelling even on a case-insensitive filesystem. Pin the directory for the open.
+        directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if name not in os.listdir(directory):
+                raise TrackerError("unknown ticket")
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        finally:
+            os.close(directory)
+        with os.fdopen(fd, encoding="utf-8") as fh:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise TrackerError("expected a regular file")
+            meta, body = parse_ticket(name, fh.read(), any_state=True)
+        if "state" not in meta:
+            raise TrackerError("not a board ticket")
+        relations(meta)  # board skips invalid hierarchy metadata
+        parts = COMMENTS_LINE.split(body, maxsplit=1)
+        return {"id": issue_id, "description": parts[0], "comments": parts[1] if len(parts) > 1 else ""}
+
     def outline(self, issue_id):
         rows = {r["id"]: r for r in self.board()["tickets"]}
         pending, seen, result = [issue_id], set(), []
@@ -1049,6 +1077,8 @@ def build_parser():
     s = sub.add_parser("transition")
     s.add_argument("id")
     s.add_argument("--to", required=True, choices=TRANSITION_TARGETS)
+    s = sub.add_parser("detail")
+    s.add_argument("id")
     s = sub.add_parser("outline")
     s.add_argument("id")
     s = sub.add_parser("plan")
@@ -1072,10 +1102,12 @@ def run(argv):
     args = build_parser().parse_args(argv)
     config = load_config(args.config)
     adapter = make_adapter(args.adapter or (config.get("tracker") or {}).get("adapter") or "linear", config)
-    if args.cmd in ("plan", "check", "outline"):
+    if args.cmd in ("plan", "check", "outline", "detail"):
         if not isinstance(adapter, MarkdownAdapter):
             raise TrackerError(f"{args.cmd}: only the markdown adapter supports planning")
         try:
+            if args.cmd == "detail":
+                return adapter.detail(args.id)
             if args.cmd == "outline":
                 return adapter.outline(args.id)
             if args.cmd == "check":
