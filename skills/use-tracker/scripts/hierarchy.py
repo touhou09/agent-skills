@@ -18,17 +18,21 @@ def require(ok, message):
 
 def comments_heading(body):
     """Find the first tracker heading outside fenced Markdown examples."""
-    fence = None
-    pattern = r"^## Comments[ \t]*\r?$|^ {0,3}((?:[-+*]|\d{1,9}[.)]) +)?(`{3,}|~{3,})(.*)$"
+    fence, indent = None, 0
+    pattern = r"^## Comments[ \t]*\r?$|^( *)((?:[-+*]|\d{1,9}[.)]) +)?(`{3,}|~{3,})(.*)$"
     for line in re.finditer(pattern, body, re.M):
-        item, marker, rest = line.groups()
+        spaces, item, marker, rest = line.groups()
+        # A top-level heading or fence can also end the enclosing list item.
+        if indent and len(spaces or "") < indent:
+            fence, indent = None, 0
         if fence:
-            if not item and marker and marker.startswith(fence) and not rest.strip():
-                fence = None
+            if not item and marker and len(spaces) <= indent + 3 and marker.startswith(fence) and not rest.strip():
+                fence, indent = None, 0
         elif not marker:
             return line
-        elif marker[0] == "~" or "`" not in rest:
+        elif len(spaces) <= 3 and (marker[0] == "~" or "`" not in rest):
             fence = marker
+            indent = len(spaces + item) if item else 0
     return None
 
 

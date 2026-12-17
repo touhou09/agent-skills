@@ -991,7 +991,7 @@ class MarkdownCli(unittest.TestCase):
 
     def test_detail_keeps_comment_examples_in_the_description(self):
         prose = "~~~~md\n## Comments\n~~~\n## Comments\n~~~~\n```\n## Comments\n```\nNotes\n"
-        prose += "- ```md\n  example\n  ```\n1. ~~~\n   example\n   ~~~\n"
+        prose += "- ```md\n  example\n  ```\n1. ~~~\n   example\n   ~~~\n10. ```\n    example\n    ```\n"
         self.write("abc/ABC-1.md", "---\nstate: started\n---\n" + prose)
         self.assertEqual(self.ok("detail", "ABC-1"), dict(id="ABC-1", description=prose, comments=""))
         self.ok("comment", "ABC-1", "--body-file", self.body)
