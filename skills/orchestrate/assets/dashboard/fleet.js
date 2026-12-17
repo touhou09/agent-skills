@@ -105,11 +105,16 @@ const phaseKeys = (only = Object.keys(PHASE), n = null) => only.map((p) => `<spa
 const phaseLegend = (...a) => `<div class="legend">${phaseKeys(...a)}</div>`;
 const badge = (n, missed) => n ? `<span class="badge ${missed ? "missed" : ""}" title="${n} waiting on you${missed ? `, ${missed} missed` : ""}">${n}</span>` : "";
 
-async function fleetPost(path, body, retry = true) {
+async function fleetRequest(path, options, retry = true) {
   if (!F.token) F.token = (await (await fetch("/api/fleet/token", { cache: "no-store" })).json()).token;
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Dash-Token": F.token }, body: JSON.stringify(body) });
+  const r = await fetch(path, { ...options, headers: { ...options.headers, "X-Dash-Token": F.token } });
   // A server restart (ensure restarts on a code change) rotates the token: fetch it again once.
-  if (r.status === 403 && retry) { F.token = null; return fleetPost(path, body, false); }
+  if (r.status === 403 && retry) { F.token = null; return fleetRequest(path, options, false); }
+  return r;
+}
+
+async function fleetPost(path, body) {
+  const r = await fleetRequest(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const out = await r.json().catch(() => ({}));
   // Every POST is an action that wakes the collector: fetch its result once that tick is written, not at the next poll.
   setTimeout(pollState, 1500);
@@ -635,6 +640,7 @@ async function pollTickets() {
   F.ticketsBusy = false;
   if (F.kbBusy || F.kbGen !== gen) return;  // read before a move landed: it would undo the card's move on screen
   F.tickets = got; F.ticketsAt = Date.now();
+  if (got.columns) checkOpenTicket(document.querySelector(".kb-detail[open]"), got.columns, got.skipped);
   if (!isFleet() || JSON.stringify(F.tickets) === was) return;
   fleetSidebar();
   if (["overview", "tickets"].includes(S.section) && !F.kbDrag) renderView();
@@ -664,18 +670,129 @@ function ticketsCard() {
 // view. A done column shows its newest TICKET_DONE_SHOWN until its "N more" is clicked.
 const TICKET_DONE = ["completed", "canceled"], TICKET_DONE_SHOWN = 25;
 const TICKET_LEVELS = { epic: "에픽", story: "스토리", task: "작업", subtask: "하위 작업" };
-function ticketCard(t, urls, targets) {
-  const level = Object.hasOwn(TICKET_LEVELS, t.level) ? tag(TICKET_LEVELS[t.level], "info", "") : "";
+// A small Markdown subset. Emit only our own tags, never interpret HTML, images or app links.
+function ticketInline(text) {
+  const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|!\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([^)]*\)|\[([^\[\]]+)\]\((https?:\/\/[^\s<>"'()\\]+)\)/gi;
+  let html = "", at = 0;
+  for (const m of text.matchAll(tokens)) {
+    html += esc(text.slice(at, m.index));
+    if (m[1]) html += `<code>${esc(m[1])}</code>`;
+    else if (m[2]) html += `<strong>${esc(m[2])}</strong>`;
+    else if (m[0].startsWith("!")) html += esc(m[0]);
+    else html += `<a href="${esc(m[4])}" target="_blank" rel="noopener noreferrer">${esc(m[3])}</a>`;
+    at = m.index + m[0].length;
+  }
+  return html + esc(text.slice(at));
+}
+
+function ticketMarkdown(text) {
+  const lines = text.split(/\r?\n/), blocks = [];
+  const lists = [];
+  function closeLists(indent = -1) {
+    while (lists.length && lists.at(-1).indent > indent) blocks.push("</li></" + lists.pop().kind + ">");
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], item = line.match(/^(\s*)([-+*]|\d{1,9}[.)])\s+(.*)$/);
+    if (item) {
+      const indent = item[1].length, kind = item[2].length > 1 ? "ol" : "ul";
+      closeLists(indent);
+      if (lists.at(-1)?.indent === indent && lists.at(-1).kind !== kind) closeLists(indent - 1);
+      if (lists.at(-1)?.indent === indent) blocks.push("</li>");
+      else {
+        lists.push({ indent, kind });
+        // Markdown numbers a continuous list from its first marker, even for repeated "1.".
+        const start = kind === "ol" ? parseInt(item[2], 10) : 1;
+        blocks.push(start === 1 ? "<" + kind + ">" : `<ol start="${start}">`);
+      }
+      const box = item[3].match(/^\[([xX ])\]\s+(.*)$/);
+      blocks.push(box ? `<li class="kb-check"><label><input type="checkbox" disabled${box[1] === " " ? "" : " checked"}>${ticketInline(box[2])}</label>`
+        : `<li>${ticketInline(item[3])}`);
+      continue;
+    }
+    closeLists();
+    if (!line.trim()) continue;
+    const heading = line.match(/^ {0,3}(#{1,6})\s+(.+)$/), fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (fence) {
+      const start = ++i;
+      while (i < lines.length) {
+        const closing = lines[i].match(/^ {0,3}(`+|~+)\s*$/);
+        if (closing && closing[1].startsWith(fence[1])) break;
+        i++;
+      }
+      blocks.push("<pre><code>" + esc(lines.slice(start, i).join("\n")) + "</code></pre>");
+    } else if (heading) {
+      const n = Math.min(6, heading[1].length + 2);
+      blocks.push(`<h${n}>${ticketInline(heading[2])}</h${n}>`);
+    } else if (/^ *>/.test(line)) {
+      blocks.push("<blockquote>" + ticketInline(line.replace(/^ *> ?/, "")) + "</blockquote>");
+    } else blocks.push("<p>" + ticketInline(line) + "</p>");
+  }
+  closeLists();
+  return blocks.join("");
+}
+
+const TICKET_ERROR = '<p role="alert">티켓을 불러올 수 없습니다. 보드에서 티켓을 다시 확인하세요.</p>';
+function checkOpenTicket(dialog, columns, skipped = []) {
+  if (!dialog || dialog.dataset.missing || columns.some((c) => c.tickets.some((t) => t.id === dialog.dataset.ticket))) return;
+  // A temporarily unreadable file may reappear on the next poll.
+  if (skipped.some((row) => row.file.endsWith("/" + dialog.dataset.ticket + ".md"))) return;
+  dialog.dataset.missing = "true";
+  dialog.querySelector(".kb-content").innerHTML = TICKET_ERROR;
+}
+
+async function loadTicketDetail(dialog, area, id) {
+  try {
+    const r = await fleetRequest("/api/fleet/tickets/" + encodeURIComponent(id), { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    const data = await r.json();
+    if (!dialog.open || dialog.dataset?.missing) return;
+    if (data.id !== id) throw new Error();
+    area.innerHTML = `<article class="kb-prose">${ticketMarkdown(data.description) || "<p>본문이 없습니다.</p>"}</article>
+      <section class="kb-comments"><h3>댓글</h3><div class="kb-prose">${ticketMarkdown(data.comments) || "<p>댓글이 없습니다.</p>"}</div></section>`;
+  } catch {
+    if (dialog.open) area.innerHTML = TICKET_ERROR;
+  }
+}
+
+function openTicket(id) {
+  const all = (F.tickets?.columns || []).flatMap((c) => c.tickets), t = all.find((row) => row.id === id);
+  if (!t) return;
+  // Keep the native modal outside #view. Each request owns its own dialog even across board redraws.
+  const dialog = document.createElement("dialog");
+  dialog.className = "kb-detail";
+  dialog.dataset.ticket = id;
+  dialog.setAttribute("aria-labelledby", "kb-heading");
+  dialog.lang = "ko";
+  dialog.innerHTML = `<header><span class="mono">${esc(id)}</span>${tag(ticketState(t.state), Object.fromEntries(TICKET_STATES)[t.state] || "")}
+    <button type="button" aria-label="상세 닫기" autofocus>${icon("x")}</button></header>
+    <div class="kb-reader" tabindex="0" role="region" aria-label="티켓 내용">
+      <h2 id="kb-heading">${esc(t.title || id)}</h2>
+      <div class="kb-meta">${ticketInfo(t, Object.fromEntries(all.map((row) => [row.id, row.url])))}</div>
+      <div class="kb-content"><p role="status">본문을 불러오는 중…</p></div>
+    </div>`;
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+  loadTicketDetail(dialog, dialog.querySelector(".kb-content"), id);
+}
+
+function ticketInfo(t, urls) {
   const relations = [["상위", t.parent ? [t.parent] : []], ["하위", t.children], ["선행", t.depends_on], ["관련", t.related]]
     .filter(([, ids]) => ids?.length)
     .map(([name, ids]) => `<div class="kb-rel"><span>${name}</span>${ids.map((id) => link(urls[id], esc(id))).join(" · ")}</div>`).join("");
   const progress = (label, done, total) => total ? `<div class="kb-progress"><span>${label}</span><progress aria-label="${label} 완료" value="${esc(done)}" max="${esc(total)}"></progress><span>${esc(done)}/${esc(total)}</span></div>` : "";
+  return `${relations}${progress("하위 티켓", t.progress?.done, t.progress?.total)}${progress("체크리스트", t.step_done, t.step_total)}`;
+}
+
+function ticketCard(t, urls, targets) {
+  const level = Object.hasOwn(TICKET_LEVELS, t.level) ? tag(TICKET_LEVELS[t.level], "info", "") : "";
   // The state menu is the move without a mouse (touch, keyboard); dragging the card does the same.
   const menu = `<select class="kb-move" data-kb-move="${esc(t.id)}" data-kb-from="${esc(t.state)}" aria-label="${esc(t.id)} 상태 변경">
     ${t.state ? "" : '<option value="" selected>상태 없음</option>'}${targets.map((s) => `<option value="${esc(s)}"${s === t.state ? " selected" : ""}>${esc(ticketState(s))}</option>`).join("")}</select>`;
   return `<li class="kb-card" draggable="true" data-kb-id="${esc(t.id)}" data-kb-state="${esc(t.state)}"><div class="kb-top"><span class="mono">${link(t.url, esc(t.id))}</span><span class="when">${esc((t.updated_at || "").slice(0, 10))}</span></div>
-    <div class="kb-title">${esc(t.title || "")}</div>
-    ${relations}${progress("하위 티켓", t.progress?.done, t.progress?.total)}${progress("체크리스트", t.step_done, t.step_total)}
+    <button type="button" class="kb-title" aria-haspopup="dialog">${esc(t.title || t.id)}</button>
+    ${ticketInfo(t, urls)}
     <div class="kb-foot"><div class="kb-tags">${level}${(t.labels || []).map((l) => tag(l, "", "")).join("")}</div>${menu}</div></li>`;
 }
 
@@ -711,7 +828,7 @@ function kbNote() {
 function fleetTickets() {
   pollTickets();
   const rep = F.tickets;
-  const head = `<div class="view-head"><div><h2>티켓</h2><p>카드를 끌거나 상태 메뉴로 이동하세요. 하위 티켓은 가장 아래 단계에서 완료한 수를 표시하며 취소한 티켓은 제외합니다.</p></div>
+  const head = `<div class="view-head"><div><h2>티켓</h2><p>카드를 열어 내용을 읽거나, 끌기와 상태 메뉴로 이동하세요. 하위 티켓은 가장 아래 단계에서 완료한 수를 표시하며 취소한 티켓은 제외합니다.</p></div>
     ${rep && rep.board ? link(rep.board, `보드 ${icon("arrow")}`, "go") : ""}</div>`;
   if (!rep) return head + '<div class="loading">불러오는 중…</div>';
   if (rep.unsupported) return head + '<div class="card"><div class="empty">Markdown 트래커가 필요합니다.</div></div>';
@@ -1858,6 +1975,11 @@ document.addEventListener("click", async (e) => {
   if (decide) { decideAction(decide.dataset.key, decide.dataset.decide); return; }
   const undo = e.target.closest("[data-undo]");
   if (undo) { undoAction(undo.dataset.undo); return; }
+  const card = e.target.closest("[data-kb-id]");
+  if (card && !F.kbDrag && !e.target.closest("a,select,option") && !String(getSelection())) {
+    openTicket(card.dataset.kbId);
+    return;
+  }
   const kbMore = e.target.closest("[data-kb-more]");
   if (kbMore) { F.ticketsAll.add(kbMore.dataset.kbMore); renderView(); return; }
   if (e.target.closest("[data-kb-undo]") && F.kbNote) { const m = F.kbNote; moveTicket(m.id, m.to, m.from, true); return; }

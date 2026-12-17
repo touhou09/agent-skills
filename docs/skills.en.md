@@ -1,4 +1,4 @@
-<!-- translated-from: 0ca092449525b44d7ffe65dc3fec4b2e423840aa -->
+<!-- translated-from: 1f4f445274b668840c10e8fd0cb4893958eb59d0 -->
 # Skill catalog
 
 This page covers the 41 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 8 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
@@ -130,7 +130,7 @@ Records verified milestones in the configured tracker or notes store within the 
 ## One project (several Orca workers)
 
 ### orchestrate
-- Give the orchestrator an Epic ID or project goal. It derives Stories around user outcomes, Tasks sized for one PR and checkable steps. Preview and selectively apply changes to existing tickets. Execution requires separate authority. Fleet Tickets shows hierarchy, dependencies and progress.
+- Give the orchestrator an Epic ID or project goal. It derives Stories around user outcomes, Tasks sized for one PR and checkable steps. Preview and selectively apply changes to existing tickets. Execution requires separate authority. Fleet Tickets shows hierarchy, dependencies and progress. Open a card to read its description and comments on the board.
 - **Lead recovery:** fleet can resume an explicitly allowed, unchanged Codex lead after a transient error, waiting 1, 3 and 10 minutes for at most three attempts. It protects human gates, interruption, active work and uncertain delivery, and shows recovery state. Disabled by default.
 - **When:** This is the top-level orchestrator session the human talks to ("오케스트레이터로", "모든 세션 관리해줘" (manage every session), "전체 태스크 현황" (status of all tasks)), or one session drives a milestone to done through several Orca workers (two or more related PRs, or a merge order, deploy stages or a predicate); "대시보드 갱신해줘" (update the dashboard); "전체 진행상황 몇 퍼센트" (how many percent done overall); taking over a program another lead was running; asking why PRs aren't moving.
 - **What it does:** The layers above workers are two: the orchestrator (top-level mode) and the lead (program mode); SKILL.md "Roles" has their names, start commands and ROLE lines. Each owns the program, not the code. Every session starts by reading `orca skills get orchestration`.
