@@ -18,6 +18,8 @@ Read the file `tracker.rules_file` names (`~` expanded to the home directory) on
 
 You start with no knowledge of the session that spawned you. The caller gives the facts: what happened, absolute dates, `owner/repo#n` with its URL, each follow-up's class and the exit item it serves, and the commands and output that verified each claim. A follow-up handed over without a class is NOW only when the handoff names the exit item it serves; otherwise treat it as LATER and say so. When the handoff is too thin to write an accurate ticket, say what is missing and stop. Never invent detail or a date.
 
+For an orchestrator hierarchy plan, follow `use-tracker` references/markdown.md. Preview the supplied plan unchanged, apply only the authorized selection, then verify with outline. These are planned tickets, outside the follow-up procedure below. Leave state and ownership untouched.
+
 ## Procedure
 
 1. Find the ticket before creating one: search by key, keyword and label, asking for narrow fields. Duplicates are the main failure mode; a ticket that looks missing is often renamed or moved.

@@ -9,6 +9,9 @@ Markdown folder (one file per ticket, one subfolder per project).
     tracker.py [...] label ID --add L [--add L2]
     tracker.py [...] comment ID --body-file F
     tracker.py [...] transition ID --to started|review|completed|canceled
+    tracker.py [...] outline ID                    (markdown only: subtree including comments and progress)
+    tracker.py [...] plan --project P --file F [--apply KEY ...]  (markdown only, preview by default)
+    tracker.py [...] check ID --step TEXT           (markdown only: check one planned step)
     tracker.py [...] projects                       (markdown only: project folders and the Obsidian board)
     tracker.py [...] board                          (markdown only: projects plus every ticket Board.base shows)
     tracker.py [...] set-state ID --from S --to S   (markdown only: the board's move, any state, only from S)
@@ -20,6 +23,7 @@ TRACKER_FIXTURES=<dir> serves list/get from <dir>/issues.json and refuses writes
 import argparse
 import base64
 import copy
+import hashlib
 import json
 import os
 import re
@@ -29,7 +33,10 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
+
+import hierarchy
 
 DEFAULT_CONFIG = {
     "tracker": {
@@ -699,6 +706,21 @@ def render_ticket(meta, body):
     return "\n".join(lines + ["---", body.lstrip("\n")])
 
 
+def relations(meta):
+    def links(name):
+        values = meta.get(name) or []
+        return [unlink(v) for v in (values if isinstance(values, list) else [values]) if isinstance(v, str)]
+    parent = meta.get("parent")
+    if isinstance(parent, list) and len(parent) <= 1:
+        parent = parent[0] if parent else None
+    if parent is not None and not isinstance(parent, str):
+        raise TrackerError("expected one parent link")
+    if meta.get("plan_key") is not None and not isinstance(meta["plan_key"], str):
+        raise TrackerError("invalid plan key")
+    return {"parent": unlink(parent), "level": meta.get("level"), "plan_key": meta.get("plan_key"), "plan_digest": meta.get("plan_digest"),
+            "depends_on": links("depends_on"), "related": links("related")}
+
+
 class MarkdownAdapter:
     def __init__(self, cfg):
         root = (cfg or {}).get("root")
@@ -741,48 +763,126 @@ class MarkdownAdapter:
             raise TrackerError(f"get {issue_id}: no {issue_id}.md under {self.root}")
         return path
 
-    def _read(self, path):
+    def _read(self, path, any_state=False):
         with open(path, encoding="utf-8") as fh:
-            return parse_ticket(path, fh.read())
+            return parse_ticket(path, fh.read(), any_state)
 
-    def _issue(self, path):
-        meta, body = self._read(path)
+    def _issue(self, path, any_state=False):
+        meta, body = self._read(path, any_state)
         out = issue_template()
         out.update({k: meta.get(k) for k in out if meta.get(k) is not None})
+        out.update(relations(meta), steps=hierarchy.checklist(body))
+        if any_state:
+            # Include feedback and comments in the approval check without exposing them on the board.
+            source = json.dumps(meta, ensure_ascii=False) + body
+            out["revision"] = hashlib.sha256(source.encode()).hexdigest()
         out.update({
             "id": os.path.basename(path)[:-3], "url": self._url(path),
-            "state_type": MD_STATE_TYPE[meta["state"]], "labels": [str(l) for l in meta.get("labels") or []],
-            "parent": unlink(meta.get("parent")), "description": COMMENTS_LINE.split(body)[0].strip(),
+            "state_type": MD_STATE_TYPE.get(meta.get("state")), "labels": [str(l) for l in meta.get("labels") or []],
+            "description": COMMENTS_LINE.split(body)[0].strip(),
         })
         return out
 
-    def _tickets(self, folder):
+    def _tickets(self, folder, any_state=False):
         key = re.escape(os.path.basename(folder).upper())
         names = sorted(n for n in os.listdir(folder) if re.fullmatch(key + r"-\d+\.md", n))
-        return [self._issue(os.path.join(folder, n)) for n in names]
+        return [self._issue(os.path.join(folder, n), any_state) for n in names]
 
     def _all(self):
         return [t for p in sorted(os.listdir(self.root)) if NAME.match(p) and os.path.isdir(os.path.join(self.root, p))
                 for t in self._tickets(os.path.join(self.root, p))]
 
-    def _update(self, issue_id, change, any_state=False):
-        """Read, change and rewrite one ticket under a lock, replacing the file whole.
-        `change` returns None to leave the file as it is."""
-        import fcntl  # Unix only; imported here so the other adapters still run without it
-        path = self._path(issue_id)
-        # ponytail: one lock for the whole root; per-ticket locks if many workers write at once.
-        with open(os.path.join(self.root, ".tracker.lock"), "w") as lock:
+    @contextmanager
+    def locked(self):
+        import fcntl
+        with open(os.path.join(self.root, ".tracker.lock"), "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def inventory(self, project):
+        self._check(project, NAME, "project folder name")
+        folder = self._key_dir(project.upper(), project)
+        if not folder:
+            return {}
+        return {i["id"]: i for i in self._tickets(folder, any_state=True)}
+
+    def outline(self, issue_id):
+        rows = {r["id"]: r for r in self.board()["tickets"]}
+        pending, seen, result = [issue_id], set(), []
+        while pending:
+            issue = pending.pop()
+            if issue in seen or issue not in rows:
+                raise TrackerError(f"missing ticket or parent cycle at {issue}")
+            seen.add(issue)
+            row = rows[issue]
+            _, body = self._read(self._path(issue), any_state=True)
+            parts = COMMENTS_LINE.split(body, maxsplit=1)
+            result.append(dict(row, description=parts[0], comments=parts[-1] if len(parts) > 1 else "",
+                               steps=hierarchy.checklist(body)))
+            pending.extend(reversed(row["children"]))
+        return result
+
+    def publish(self, project, row):
+        """Called only inside plan's lock. Legacy annotations preserve all old fields and body bytes."""
+        if row["action"] == "create":
+            return self._create(project, row["title"], row["body"], row["labels"], row["parent"], None,
+                                level=row["level"], plan_key=row["key"], plan_digest=row["plan_digest"],
+                                depends_on=[f"[[{d}]]" for d in row["depends_on"]])
+        path = self._path(row["id"])
+        with open(path, encoding="utf-8", newline="") as fh:
+            raw = fh.read()
+        meta, body = parse_ticket(path, raw, any_state=True)
+        header = raw[:len(raw) - len(body)]
+        nl = "\r\n" if "\r\n" in header else "\n"
+        for field, value in (("level", row["level"]), ("plan_key", row["key"])):
+            prop = f'{field}: "{value}"'
+            if field not in meta:
+                pos = header.index("\n") + 1
+                header = header[:pos] + prop + nl + header[pos:]
+            elif meta[field] is None:
+                header = re.sub(f"^{field}:.*$", prop + nl[:-1], header, count=1, flags=re.M)
+        if row["add_steps"]:
+            comment = re.search(r"^## Comments[ \t]*\r?$", body, re.M)
+            pos = comment.start() if comment else len(body)
+            heading = re.search("^" + hierarchy.STEPS + r"\r?$", body[:pos], re.M)
+            addition = hierarchy.boxes(row["add_steps"])
+            if heading:
+                pos = min(heading.end() + 1, len(body))
+                addition = addition.split("\n", 1)[1]
+            gap = "" if (header + body[:pos]).endswith(nl) else nl
+            body = body[:pos] + gap + addition.replace("\n", nl) + body[pos:]
+        self._replace(path, header + body)
+        return self._issue(path, any_state=True)
+
+    @staticmethod
+    def _replace(path, text):
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".update-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+            os.chmod(tmp, os.stat(path).st_mode & 0o777)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+    def check(self, issue_id, step):
+        def mark(meta, body):
+            after = hierarchy.checked(body, step)
+            return (meta, after) if after != body else None
+        self._update(issue_id, mark, any_state=True)
+        return self._issue(self._path(issue_id), any_state=True)
+
+    def _update(self, issue_id, change, any_state=False):
+        path = self._path(issue_id)
+        with self.locked():
             with open(path, encoding="utf-8") as fh:
                 changed = change(*parse_ticket(path, fh.read(), any_state))
             if changed is None:
                 return
             meta, body = changed
             meta["updated_at"] = now_z()
-            tmp = os.path.join(os.path.dirname(path), f".{issue_id}.md.tmp")
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(render_ticket(meta, body))
-            os.replace(tmp, path)
+            self._replace(path, render_ticket(meta, body))
 
     def list(self, project, since=None, limit=None):
         return finish_list(self._tickets(self._project_dir(project)), since, limit)
@@ -804,15 +904,19 @@ class MarkdownAdapter:
                 path = os.path.join(folder, n)
                 try:
                     with open(path, encoding="utf-8") as fh:
-                        meta, _ = parse_ticket(path, fh.read(), any_state=True)
+                        meta, body = parse_ticket(path, fh.read(), any_state=True)
+                    links = relations(meta)
                 except (OSError, UnicodeDecodeError, TrackerError) as exc:
                     skipped.append({"file": os.path.join(p["name"], n), "error": str(exc)})
                     continue
                 if "state" in meta:  # an empty `state:` still has the property: "" is its own column
-                    tickets.append({"id": n[:-3], "project": p["name"], "title": meta.get("title"),
+                    steps = hierarchy.checklist(body)
+                    tickets.append({**links, "step_total": len(steps), "step_done": sum(s["done"] for s in steps),
+                                    "id": n[:-3], "project": p["name"], "title": meta.get("title"),
                                     "state": "" if meta["state"] is None else str(meta["state"]), "labels": [str(l) for l in meta.get("labels") or []],
-                                    "parent": unlink(meta.get("parent")), "updated_at": meta.get("updated_at"),
+                                    "updated_at": meta.get("updated_at"),
                                     "url": self._url(path)})
+        hierarchy.summarize(tickets)
         return dict(out, tickets=tickets, skipped=skipped)
 
     def _url(self, path):
@@ -826,6 +930,11 @@ class MarkdownAdapter:
         return self._issue(self._path(issue_id))
 
     def create(self, project, title, body_file, labels=(), parent=None, related=None):
+        body = read_body(body_file)
+        with self.locked():
+            return self._create(project, title, body, labels, parent, related)
+
+    def _create(self, project, title, body, labels, parent, related, **extra):
         folder = os.path.join(self.root, self._check(project, NAME, "project folder name"))
         key, stamp = project.upper(), now_z()
         self._key_dir(key, project)
@@ -833,7 +942,8 @@ class MarkdownAdapter:
         meta = {"title": title, "state": "backlog", "labels": list(labels),
                 "parent": f"[[{parent}]]" if parent else None, "related": [f"[[{related}]]"] if related else None,
                 "created_at": stamp, "updated_at": stamp}
-        body, umask = read_body(body_file), os.umask(0)
+        meta.update(extra)
+        umask = os.umask(0)
         os.umask(umask)
         while True:
             taken = [int(n[len(key) + 1:-3]) for n in os.listdir(folder) if re.fullmatch(re.escape(key) + r"-\d+\.md", n)]
@@ -939,6 +1049,16 @@ def build_parser():
     s = sub.add_parser("transition")
     s.add_argument("id")
     s.add_argument("--to", required=True, choices=TRANSITION_TARGETS)
+    s = sub.add_parser("outline")
+    s.add_argument("id")
+    s = sub.add_parser("plan")
+    s.add_argument("--project", required=True)
+    s.add_argument("--file", required=True)
+    s.add_argument("--apply", action="append", default=[])
+    s.add_argument("--approved-preview")
+    s = sub.add_parser("check")
+    s.add_argument("id")
+    s.add_argument("--step", required=True)
     sub.add_parser("projects")
     sub.add_parser("board")
     s = sub.add_parser("set-state")
@@ -952,6 +1072,24 @@ def run(argv):
     args = build_parser().parse_args(argv)
     config = load_config(args.config)
     adapter = make_adapter(args.adapter or (config.get("tracker") or {}).get("adapter") or "linear", config)
+    if args.cmd in ("plan", "check", "outline"):
+        if not isinstance(adapter, MarkdownAdapter):
+            raise TrackerError(f"{args.cmd}: only the markdown adapter supports planning")
+        try:
+            if args.cmd == "outline":
+                return adapter.outline(args.id)
+            if args.cmd == "check":
+                return adapter.check(args.id, args.step)
+            nodes = json.loads(read_body(args.file))
+            approved = None
+            if args.approved_preview:
+                approved = json.loads(read_body(args.approved_preview))
+                if not args.apply or not isinstance(approved, list):
+                    raise TrackerError("expected --apply and a saved preview array")
+            with adapter.locked() if args.apply else nullcontext():
+                return hierarchy.plan(adapter, args.project, nodes, args.apply, approved)
+        except (ValueError, OSError) as exc:
+            raise TrackerError(f"{args.cmd}: {exc}") from exc
     if args.cmd == "projects":
         if not hasattr(adapter, "projects"):
             raise TrackerError("projects: only the markdown adapter lists its projects")
