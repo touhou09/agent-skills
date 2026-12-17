@@ -754,6 +754,26 @@ async function loadTicketDetail(dialog, area, id) {
   }
 }
 
+// Polling replaces the board DOM. Restore against the current card, never a detached opener.
+function rememberTicketBoard(id) {
+  const main = document.querySelector(".main"), board = document.querySelector(".kb");
+  if (!board) return;
+  const top = main.scrollTop, left = board.scrollLeft;
+  const control = id ? null : document.activeElement?.closest(".kb-title,.kb-move,.kb-top a");
+  const key = id || control?.closest("[data-kb-id]").dataset.kbId;
+  const target = control?.matches("select") ? ".kb-move" : control?.matches("a") ? ".kb-top a" : ".kb-title";
+  return () => {
+    if (!isFleet() || S.section !== "tickets") return;
+    const current = document.querySelector(".kb");
+    if (key && !document.querySelector(".kb-detail[open]")) {
+      const opener = document.querySelector(`[data-kb-id="${CSS.escape(key)}"] ${target}`);
+      (opener || document.querySelector("#view")).focus({ preventScroll: true });
+    }
+    if (current) current.scrollLeft = left;
+    main.scrollTop = top;
+  };
+}
+
 function openTicket(id) {
   const all = (F.tickets?.columns || []).flatMap((c) => c.tickets), t = all.find((row) => row.id === id);
   if (!t) return;
@@ -771,7 +791,11 @@ function openTicket(id) {
       <div class="kb-content"><p role="status">본문을 불러오는 중…</p></div>
     </div>`;
   dialog.querySelector("button").onclick = () => dialog.close();
-  dialog.onclose = () => dialog.remove();
+  const restore = rememberTicketBoard(id);
+  dialog.onclose = () => {
+    dialog.remove();
+    restore?.();
+  };
   document.body.append(dialog);
   dialog.showModal();
   loadTicketDetail(dialog, dialog.querySelector(".kb-content"), id);
@@ -1976,7 +2000,8 @@ document.addEventListener("click", async (e) => {
   const undo = e.target.closest("[data-undo]");
   if (undo) { undoAction(undo.dataset.undo); return; }
   const card = e.target.closest("[data-kb-id]");
-  if (card && !F.kbDrag && !e.target.closest("a,select,option") && !String(getSelection())) {
+  if (card && !F.kbDrag && !e.target.closest("a,select,option") &&
+      (e.target.closest(".kb-title") || !String(getSelection()))) {
     openTicket(card.dataset.kbId);
     return;
   }

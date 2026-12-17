@@ -232,6 +232,61 @@ class RuntimeAlerts(unittest.TestCase):
             self.assertFalse(any(i["type"] == "delivery_stalled" for i in app.tick()["items"]))
 
     @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
+    def test_ticket_return_after_redraw_and_card_controls(self):
+        source = (pathlib.Path(__file__).parents[1] / "assets/dashboard/fleet.js").read_text()
+        script = """
+const assert = require("node:assert/strict"), handlers = {}, CSS = {escape: String};
+const main = {scrollTop: 730}, S = {section: "tickets", filters: {tickets_project: "abc"}};
+let board = {scrollLeft: 123}, focused, opened, selection = "";
+const isFleet = () => true, getSelection = () => selection;
+const title = {focus(opts) { focused = opts; }};
+const document = {addEventListener(name, fn) { handlers[name] = fn; },
+  querySelector(sel) {
+    if (sel === ".main") return main;
+    if (sel === ".kb") return board;
+    if (sel.includes("ABC-2") && sel.includes(".kb-title")) return title;
+    return null;
+  }};
+""" + source + """
+const restore = rememberTicketBoard("ABC-2");
+board = {scrollLeft: 0};
+main.scrollTop = 0;
+restore();
+assert.deepEqual(focused, {preventScroll: true});
+assert.equal(main.scrollTop, 730);
+assert.equal(board.scrollLeft, 123);
+assert.equal(S.filters.tickets_project, "abc");
+S.section = "overview";
+focused = null;
+restore();
+assert.equal(focused, null);
+S.section = "tickets";
+openTicket = id => { opened = id; };
+const card = {dataset: {kbId: "ABC-2"}};
+async function click(tag, detail = 1) {
+  opened = null;
+  const target = {closest(sel) {
+    if (sel === "[data-kb-id]") return card;
+    return sel.split(",").includes(tag) ? this : null;
+  }};
+  await handlers.click({target, detail});
+  return opened;
+}
+(async () => {
+  for (const tag of ["a", "select", "option"]) assert.equal(await click(tag), null);
+  assert.equal(await click("span"), "ABC-2");
+  selection = "selected";
+  assert.equal(await click("span"), null);
+  assert.equal(await click(".kb-title", 0), "ABC-2");
+  selection = "";
+  F.kbDrag = {id: "ABC-2"};
+  assert.equal(await click("span"), null);
+})();
+"""
+        run = subprocess.run(["node"], input=script, text=True, capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
     def test_ticket_markdown_and_delayed_detail(self):
         assets = pathlib.Path(__file__).parents[1] / "assets/dashboard"
         helpers = [line for line in (assets / "app.js").read_text().splitlines()

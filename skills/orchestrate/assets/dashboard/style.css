@@ -689,4 +689,13 @@ table.sent details > summary { cursor: pointer; max-width: 720px; }
 .kb-col.drop { border-color: var(--accent); background: var(--accent-wash); }
 .kb-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s2); margin-top: var(--s1); }
 .kb-move { flex: none; max-width: 96px; height: 22px; font: inherit; font-size: var(--t-xs); color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 0 2px; margin-left: auto; }
+@media (max-width: 640px) {
+  .kb-detail > header { padding: max(var(--s1), env(safe-area-inset-top)) var(--s3) var(--s1) var(--s4); }
+  .kb-reader { padding: var(--s4) var(--s4) calc(var(--s6) + env(safe-area-inset-bottom)); }
+  .kb-reader h2 { font-size: var(--t-xl); }
+  .kb-title { min-height: 44px; font-size: var(--t-lg); }
+  .kb-move { min-height: 36px; max-width: 100%; font-size: var(--t-md); }
+  .kb-top .link { display: inline-block; padding: 4px 0; }
+  .kb-prose { font-size: 16px; }
+}
 .kb-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin: 0 0 var(--s3); font-size: var(--t-sm); }

@@ -182,6 +182,7 @@ function initChrome() {
   $("#scrim").addEventListener("click", closeFloatingSidebar);
   $("#sidebar").addEventListener("click", (e) => { if (e.target.closest("a.nav-item")) closeFloatingSidebar(); });
   document.addEventListener("keydown", (e) => {
+    if (e.target.closest?.(".kb-detail")) return;
     if (e.key === "Escape") closeFloatingSidebar();
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
     if (e.key === "[" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) toggleSidebar();
@@ -970,13 +971,15 @@ document.addEventListener("pointerdown", () => { PRESS.down = true; PRESS.at = D
 }, true));
 
 function renderView() {
-  if (pressHolds()) return;
+  if (pressHolds() || (isFleet() && S.section === "tickets" && F.kbDrag)) return;
+  const restoreBoard = isFleet() && S.section === "tickets" ? rememberTicketBoard() : null;
   const view = $("#view"), st = S.state;
   const focusId = document.activeElement?.id, sel = document.activeElement?.selectionStart;
   if (!st) view.innerHTML = `<div class="loading">${S.down ? (isFleet() ? "The fleet collector is not running (ORCH_FLEET=off?) or the server is down." : "Cannot reach the dashboard server.") : "Loading…"}</div>`;
   else if (isFleet()) { view.innerHTML = FLEET_VIEWS[S.section](withAnswered(st)); applyFreshness(); }
   else { view.innerHTML = VIEWS[S.section](st); redrawCharts(); applyFreshness(); }
   if (focusId && $("#" + focusId)) { const el = $("#" + focusId); el.focus(); if (sel != null && el.setSelectionRange) el.setSelectionRange(sel, sel); }
+  restoreBoard?.();
   const waiting = isFleet() && st ? (st.items || []).length : 0;
   document.title = isFleet() ? `${waiting ? `(${waiting}) ` : ""}Fleet · ${S.section}` : st ? `${st.slug} · ${SECTIONS.find((s) => s.id === S.section).label}` : "Program Dashboard";
 }
@@ -1048,6 +1051,7 @@ async function pollState() {
 }
 
 function route() {
+  document.querySelector(".kb-detail[open]")?.close();
   const m = location.hash.match(/^#\/([^/]*)(?:\/([a-z]+))?(?:\/(.+))?/);
   if (!m || !m[1]) { location.replace("#/fleet/overview"); return; }
   const slug = decodeURIComponent(m[1]);
