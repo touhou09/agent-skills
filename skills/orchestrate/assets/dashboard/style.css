@@ -693,7 +693,7 @@ table.sent details > summary { cursor: pointer; max-width: 720px; }
 .kb-card.dragging { opacity: 0.45; }
 .kb-col.drop { border-color: var(--accent); background: var(--accent-wash); }
 .kb-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s2); margin-top: var(--s1); }
-.kb-card :is(.kb-title, .kb-move, .kb-top a) { scroll-margin-block-start: 100px; }
+.kb-card :is(.kb-title, .kb-move, .kb-top a) { scroll-margin-block: 100px var(--s3); }
 .kb-move { flex: none; max-width: 96px; height: 22px; font: inherit; font-size: var(--t-xs); color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 0 2px; margin-left: auto; }
 @media (max-width: 640px) {
   .kb-detail > header { padding: max(var(--s1), env(safe-area-inset-top)) var(--s3) var(--s1) var(--s4); }
