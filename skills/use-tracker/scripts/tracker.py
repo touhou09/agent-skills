@@ -644,7 +644,11 @@ MD_STATE_TYPE = {"triage": "triage", "backlog": "backlog", "todo": "unstarted", 
 MD_KEYS = ("id", "title", "state", "labels", "parent", "related", "assignee", "priority",
            "created_at", "updated_at", "completed_at", "canceled_at")
 COMMENTS = "## Comments"
-COMMENTS_LINE = re.compile(r"^## Comments[ \t]*$", re.M)
+
+
+def split_comments(body):
+    heading = hierarchy.comments_heading(body)
+    return (body[:heading.start()], body[heading.end():]) if heading else (body, "")
 
 
 def now_z():
@@ -781,7 +785,7 @@ class MarkdownAdapter:
         out.update({
             "id": os.path.basename(path)[:-3], "url": self._url(path),
             "state_type": MD_STATE_TYPE.get(meta.get("state")), "labels": [str(l) for l in meta.get("labels") or []],
-            "description": COMMENTS_LINE.split(body)[0].strip(),
+            "description": split_comments(body)[0].strip(),
         })
         return out
 
@@ -831,8 +835,8 @@ class MarkdownAdapter:
         if "state" not in meta:
             raise TrackerError("not a board ticket")
         relations(meta)  # board skips invalid hierarchy metadata
-        parts = COMMENTS_LINE.split(body, maxsplit=1)
-        return {"id": issue_id, "description": parts[0], "comments": parts[1] if len(parts) > 1 else ""}
+        description, comments = split_comments(body)
+        return {"id": issue_id, "description": description, "comments": comments}
 
     def outline(self, issue_id):
         rows = {r["id"]: r for r in self.board()["tickets"]}
@@ -844,8 +848,8 @@ class MarkdownAdapter:
             seen.add(issue)
             row = rows[issue]
             _, body = self._read(self._path(issue), any_state=True)
-            parts = COMMENTS_LINE.split(body, maxsplit=1)
-            result.append(dict(row, description=parts[0], comments=parts[-1] if len(parts) > 1 else "",
+            description, comments = split_comments(body)
+            result.append(dict(row, description=description, comments=comments,
                                steps=hierarchy.checklist(body)))
             pending.extend(reversed(row["children"]))
         return result
@@ -870,7 +874,7 @@ class MarkdownAdapter:
             elif meta[field] is None:
                 header = re.sub(f"^{field}:.*$", prop + nl[:-1], header, count=1, flags=re.M)
         if row["add_steps"]:
-            comment = re.search(r"^## Comments[ \t]*\r?$", body, re.M)
+            comment = hierarchy.comments_heading(body)
             pos = comment.start() if comment else len(body)
             heading = re.search("^" + hierarchy.STEPS + r"\r?$", body[:pos], re.M)
             addition = hierarchy.boxes(row["add_steps"])
@@ -999,7 +1003,7 @@ class MarkdownAdapter:
         text = read_body(body_file).strip()
 
         def add(meta, body):
-            head = body.rstrip("\n") + ("" if COMMENTS_LINE.search(body) else f"\n\n{COMMENTS}")
+            head = body.rstrip("\n") + ("" if hierarchy.comments_heading(body) else f"\n\n{COMMENTS}")
             return meta, f"{head}\n\n### {now_z()}\n\n{text}\n"
         self._update(issue_id, add)
         return {"ok": True, "op": "comment", "id": issue_id}

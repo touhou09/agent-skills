@@ -989,6 +989,17 @@ class MarkdownCli(unittest.TestCase):
         self.env.config({"tracker": {"adapter": "linear"}})
         self.assertIn("projects", self.fail("projects"))
 
+    def test_detail_keeps_comment_examples_in_the_description(self):
+        prose = "~~~~md\n## Comments\n~~~\n## Comments\n~~~~\n```\n## Comments\n```\nNotes\n"
+        self.write("abc/ABC-1.md", "---\nstate: started\n---\n" + prose)
+        self.assertEqual(self.ok("detail", "ABC-1"), dict(id="ABC-1", description=prose, comments=""))
+        self.ok("comment", "ABC-1", "--body-file", self.body)
+        detail = self.ok("detail", "ABC-1")
+        self.assertEqual(detail["description"], prose + "\n")
+        self.assertIn("it works", detail["comments"])
+        self.assertEqual(self.ok("outline", "ABC-1")[0]["comments"], detail["comments"])
+        self.assertEqual(self.ok("get", "ABC-1")["description"], prose.strip())
+
     def test_detail_reads_only_one_board_ticket(self):
         prose = "## Notes\n- [x] one\n- [ ] two\n\n"
         comments = "\n### First\n\nhello\n\n### Last\n\n끝\n"
