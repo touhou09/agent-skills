@@ -26,6 +26,8 @@ Bind this terminal to a Run. Orca types its notice ("Injected notices") only for
 
 ## Routing
 
+First route Epic planning (ID or goal) and existing-ticket breakdown through [breakdown.md](breakdown.md). Delegate context reads and tracker operations, keeping semantic decomposition in the orchestrator or existing lead. Apply the lead-start rules only to authorized execution.
+
 Every request leaves your turn within one short tool call.
 
 | The request | Goes to |

@@ -127,3 +127,15 @@ A file the adapter cannot read stops the command with the file's path: no frontm
 cannot parse (a multi-line `|` value, for example), or a `state` outside the list above.
 `true`/`false`, whole numbers and decimals keep their type when a file is rewritten. Fix the
 file; the adapter never guesses a value. Ignore `.tracker.lock` and `.*.md.tmp` in git.
+
+## Hierarchy planning
+
+`outline ID` returns the subtree in parent-first order with descriptions, comments, steps, dependencies and progress. Keep this input private. The lighter `board` returns counts and links without prose bodies. `ready` flags backlog or todo leaves with completed prerequisites including inherited ones. Check ownership and execution permission separately.
+
+`plan --project P --file F` validates a JSON array and previews without writing. Add repeated `--apply KEY` for a subset including any new prerequisites, or `--apply all`. Pass the saved JSON output with `--approved-preview FILE` when applying an approved draft. A changed action, existing row or feedback invalidates it. Each result reports `create`, `annotate` or `reuse`, its selection, and the persisted ID and URL when available. References to unsaved rows use their keys.
+
+- Every row needs a stable project-wide `key` (lowercase ASCII letter followed by up to 79 lowercase letters, digits, underscores or hyphens, except `all`) and `level` (`epic`, `story`, `task`, `subtask`). A new child names its immediate `parent` by key or existing project ID. Omit it for the starting level.
+- New rows require `title`, `type` (Feature, Bug, Improvement, Spike), `goal`, `outside` and a nonempty `verify` array of `결과 — 확인: 방법` strings. New Tasks require a nonempty `steps` array. Use one line per string. Optional `depends_on` contains prerequisite keys or IDs. These become Obsidian links, separate from `related`. New rows start in backlog.
+- For existing records supply `id`, key and level only, optionally the unchanged parent and a Task's missing steps. An annotation adds missing level and stable key metadata and a checklist before comments. It preserves earlier text, properties and timestamps. No reparent, relabel, transition or replacement of prior steps. Use explicit IDs for equivalent legacy work. A conflicting plan key or normalized sibling title (including an old direct child higher in the tree) stops the batch for inspection.
+- Applies recheck the graph under the Markdown write lock. Each file is published atomically. An interrupted batch may have saved a prefix. Re-read, preview and retry with the same keys and content. Other editors do not share this lock.
+- `check ID --step "exact step text"` checks one planned box after verification. It leaves the ticket state and acceptance boxes alone.

@@ -61,6 +61,9 @@ python3 $T label ID --add L [--add L2]
 python3 $T comment ID --body-file F
 python3 $T transition ID --to started|review|completed|canceled
 python3 $T projects   # markdown only: {"projects": [{"name", "key"}], "board": url or null}
+python3 $T outline ID  # markdown subtree including comments
+python3 $T plan --project P --file F [--apply KEY]  # markdown preview or approved subset
+python3 $T check ID --step TEXT  # markdown checklist
 python3 $T board      # markdown only: projects + "tickets" (id, project, title, state, labels, parent, updated_at, url) + "skipped"
 python3 $T set-state ID --from S --to S   # markdown only: the board's move, any state either way; refused unless ID is in S
 ```
@@ -122,6 +125,8 @@ still posts its line; `transition` leaves the state where it is. Where `--to rev
 single review state), the ticket stays `started` and the line is still posted.
 
 ## Reconcile
+
+For planned hierarchies (Markdown [references/markdown.md](references/markdown.md)), reconcile actionable leaves first. Check the Task checklist and verify the parent’s own exit conditions after accounting for every child. Never infer parent completion from leaf counts or child PRs.
 
 A skipped step leaves a ticket behind the work: a session ends before its completion comment, a
 PR merges after the worker's turn, a deploy finishes after the session is gone. Reconcile

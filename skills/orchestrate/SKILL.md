@@ -15,6 +15,7 @@ Core rules. The plugin's reorient hook prints this list verbatim after every com
 7. A status report is `orch brief render` output as printed (agent-skills:brief); add judgment through its flags, never rewrite its shape.
 8. A PR lands only through `orch land` with green required checks and an independent review with nothing left to act on (`references/landing.md`), or as a plain merge the human approved under "Merge policy".
 9. Your turn ends on a short answer to the human; completion reaches you as a notification, never by polling.
+10. An Epic ID or project goal alone, or a request to split existing tickets, goes to [references/breakdown.md](references/breakdown.md) before lead selection. Frame Stories, one-PR Tasks and checkable Sub-tasks. Planning grants no execution authority.
 
 You own the program, not the code. You frame it, write briefs, drain the inbox, keep dependencies and the land order honest, and decide. Orca already owns the mechanics: Run, Task and its deps, Dispatch, `check --wait`/ack, `ask`/`reply`, gates, the worker contract, recovery and release. This skill adds only the program layer.
 

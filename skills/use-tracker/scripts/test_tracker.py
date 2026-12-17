@@ -642,6 +642,223 @@ class MarkdownCli(unittest.TestCase):
         with open(self.path(rel), "w", encoding="utf-8") as fh:
             fh.write(text)
 
+    def plan(self, nodes, *keys, fail=False):
+        args = ["plan", "--project", "abc", "--file", self.env.file("plan.json", nodes)]
+        for key in keys:
+            args.extend(["--apply", key])
+        return (self.fail if fail else self.ok)(*args)
+
+    def export_plan(self):
+        def node(key, level, title, **extra):
+            return dict(key=key, level=level, title=title, type="Feature", goal="목록을 내려받는다",
+                        outside="예약 발송", verify=["빈 목록 지원 — 확인: 빈 목록을 내려받아 머리글만 있는지 확인"], **extra)
+        return [node("export", "epic", "목록 내보내기"),
+                node("download", "story", "사용자가 표를 저장한다", parent="export"),
+                node("csv", "task", "표 파일 생성", parent="download", steps=["빈 표 테스트 추가"]),
+                node("save", "task", "저장 단추 연결", parent="download", depends_on=["csv"],
+                     steps=["단추를 눌러 파일명 확인"])]
+
+    def test_plan_preview_select_retry_and_checklist(self):
+        nodes = self.export_plan()
+        preview = self.plan(nodes)
+        self.assertEqual(os.listdir(self.root), ["abc"])
+        self.assertFalse(os.listdir(self.path("abc")))
+        self.assertIn("완료 조건", preview[0]["body"])
+        self.assertIn("빈 표 테스트 추가", preview[2]["body"])
+        self.plan(nodes, "save", fail=True)
+        self.assertFalse(os.listdir(self.path("abc")))
+        self.plan(nodes, "export", "download", "csv")
+        self.assertEqual(len(self.ok("list", "--project", "abc")), 3)
+        saved = self.plan(nodes, "save")
+        self.assertEqual(saved[-1]["id"], "ABC-4")
+        self.assertEqual(self.ok("get", "ABC-4")["depends_on"], ["ABC-3"])
+        self.assertEqual(self.ok("children", "ABC-1")[0]["level"], "story")
+        self.assertEqual(self.ok("get", "ABC-3")["labels"], ["Feature"])
+        self.assertEqual(self.ok("get", "ABC-3")["parent"], "ABC-2")
+        self.ok("check", "ABC-3", "--step", "빈 표 테스트 추가")
+        self.assertEqual(self.ok("get", "ABC-3")["steps"], [{"text": "빈 표 테스트 추가", "done": True}])
+        self.assertEqual([n["action"] for n in self.plan(nodes, "all")], ["reuse"] * 4)
+        self.assertEqual(len(self.ok("board")["tickets"]), 4)
+
+    def test_plan_existing_detail_backlog_and_active_design(self):
+        original = ('---\nid: ABC-1\nstate: backlog\ntitle: 상세 패널 열기\nlabels: ["Feature"]\n'
+                    'related: ["[[ABC-9]]"]\ncustom: keep\n---\n\n# 상세 보기\n- [x] 기존 검증\n\n'
+                    '## Comments\n### 이전 기록\n키보드 지원 요청\n')
+        self.write("abc/ABC-1.md", original)
+        plan = [dict(key="panel", id="ABC-1", level="task", steps=["Esc로 닫기 확인"])]
+        self.assertEqual(self.plan(plan)[0]["state"], "backlog")
+        self.assertEqual(self.read("abc", "ABC-1.md"), original)
+        self.plan(plan, "panel")
+        updated = self.read("abc", "ABC-1.md")
+        self.assertEqual(updated.replace('plan_key: "panel"\nlevel: "task"\n', '').replace(
+            '## 🧩 하위 작업\n- [ ] Esc로 닫기 확인\n\n', ''), original)
+        self.plan(plan, "panel")
+        self.assertEqual(self.read("abc", "ABC-1.md"), updated)
+        self.write("abc/ABC-2.md", "---\nstate: started\ntitle: 보고서 내보내기\n---\n기존 계획\n")
+        design = '---\nstate: completed\nparent: "[[ABC-2]]"\ntitle: 형식 결정\n---\n결정 기록\n'
+        self.write("abc/ABC-3.md", design)
+        nodes = [dict(key="export", level="epic", id="ABC-2"), *self.export_plan()[1:]]
+        nodes[2]["depends_on"] = ["ABC-3"]
+        self.plan(nodes, "all")
+        self.assertEqual(self.read("abc", "ABC-3.md"), design)
+        self.assertEqual(self.ok("get", "ABC-2")["state"], "started")
+        self.assertEqual(self.ok("get", "ABC-5")["depends_on"], ["ABC-3"])
+        self.assertEqual(len(self.ok("children", "ABC-2")), 2)
+        self.plan([dict(key="design", id="ABC-3", level="task", parent="ABC-4")], "all", fail=True)
+        self.assertEqual(self.read("abc", "ABC-3.md"), design)
+
+    def test_plan_invalid_graph_duplicate_and_other_adapter(self):
+        for edit in [dict(level="story"), dict(parent="ABC-8"), dict(depends_on=["save"]),
+                     dict(steps=[]), dict(steps=["\n"]), dict(type="Task"), dict(key="save")]:
+            nodes = self.export_plan()
+            nodes[2].update(edit)
+            self.plan(nodes, "all", fail=True)
+            self.assertFalse(os.listdir(self.path("abc")))
+        nodes = self.export_plan()
+        self.plan(nodes, "all")
+        nodes[2].update(key="file", title="표  파일 생성")
+        self.assertIn("ABC-3", self.plan(nodes, "all", fail=True))
+        self.write("abc/ABC-1.md", "---\nstate: started\ntitle: 이전\nparent: ABC-2\n---\n")
+        self.plan([dict(key="old", id="ABC-1", level="epic")], "all", fail=True)
+        self.assertIn("markdown", self.fail("--adapter", "linear", "plan", "--project", "abc", "--file", self.body))
+
+    def test_plan_concurrent_apply_and_tracked_subtask(self):
+        from concurrent.futures import ThreadPoolExecutor
+        nodes = self.export_plan()
+        nodes.append(dict(nodes[2], key="audit", level="subtask", title="양식 검수", parent="csv"))
+        del nodes[-1]["steps"]
+        path = self.env.file("batch.json", nodes)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(lambda _: self.ok("plan", "--project", "abc", "--file", path,
+                                                      "--apply", "all"), range(3)))
+        self.assertEqual([r[-1]["id"] for r in results], ["ABC-5"] * 3)
+        self.assertEqual(self.ok("children", "ABC-3")[0]["level"], "subtask")
+        self.assertEqual(len(self.ok("board")["tickets"]), 5)
+
+    def test_plan_resume_partial_failure_and_outline(self):
+        import hierarchy
+        adapter = tracker.MarkdownAdapter({"root": self.root})
+        nodes = self.export_plan()
+        publish = adapter.publish
+        def interrupted(project, row):
+            if row["key"] == "csv":
+                raise OSError("out of space")
+            return publish(project, row)
+        with mock.patch.object(adapter, "publish", interrupted), self.assertRaises(OSError):
+            hierarchy.plan(adapter, "abc", nodes, ["all"])
+        self.assertEqual(len(adapter.list("abc")), 2)
+        self.plan(nodes, "all")
+        self.ok("comment", "ABC-3", "--body-file", self.env.file("feedback", "다시 확인"))
+        rows = self.ok("outline", "ABC-1")
+        self.assertEqual([r["id"] for r in rows if r["ready"]], ["ABC-3"])
+        self.assertIn("다시 확인", rows[2]["comments"])
+        self.assertEqual(rows[0]["progress"], {"done": 0, "total": 2})
+        self.ok("transition", "ABC-3", "--to", "completed")
+        board = self.ok("board")["tickets"]
+        self.assertEqual(board[0]["progress"], {"done": 1, "total": 2})
+        self.assertTrue(board[3]["ready"])
+        self.assertNotIn("comments", board[2])
+        self.assertNotIn("description", board[2])
+        nodes[2]["goal"] = "다른 작업"
+        self.plan(nodes, "all", fail=True)
+
+    def test_plan_follows_orchestrator_example(self):
+        from pathlib import Path
+        skills = Path(HERE).parents[1]
+        orch = skills / "orchestrate"
+        for path in (orch / "SKILL.md", orch / "references/top-level.md"):
+            self.assertIn("breakdown.md", path.read_text())
+        doc = (orch / "references/breakdown.md").read_text()
+        nodes = json.loads(doc.split("```json\n")[1].split("```")[0])
+        self.plan(nodes[:1], "all", fail=True)
+        self.plan(nodes, "all")
+        tree = self.ok("outline", "ABC-1")
+        self.assertEqual([t["level"] for t in tree[:3]], ["epic", "story", "task"])
+        self.assertTrue(tree[2]["steps"])
+
+    def test_plan_legacy_safety_and_predicate(self):
+        nodes = self.export_plan()
+        self.assertIn("- [ ] 1. ", self.plan(nodes)[0]["body"])
+        self.assertIn(" — 확인: ", self.plan(nodes)[0]["body"])
+        self.write("abc/ABC-1.md", "---\nstate: started\ntitle: 내보내기\n---\n기존 기록")
+        self.write("abc/ABC-2.md", "---\nstate: completed\ntitle: 표 파일 생성\nparent: ABC-1\n---\n")
+        nodes[0] = dict(key="export", id="ABC-1", level="epic")
+        self.assertIn("ABC-2", self.plan(nodes, "all", fail=True))
+        nodes[2].update(title="파일 형식 변환", depends_on=["export"])
+        self.plan(nodes, "all", fail=True)
+        nodes[2].update(depends_on=["ABC-2"])
+        self.plan(nodes, "download", fail=True)
+        self.assertEqual(self.ok("get", "ABC-1")["level"], None)
+        self.assertEqual(len(self.ok("list", "--project", "abc")), 2)
+
+    def test_plan_existing_custom_state_and_crlf(self):
+        content = "---\r\ntitle: 상세 보기\r\nstate: 대기\r\n---\r\n설명\r\n## Comments\r\n기존 의견\r\n"
+        path = self.path("abc", "ABC-1.md")
+        with open(path, "wb") as fh:
+            fh.write(content.encode())
+        nodes = [dict(key="detail", id="ABC-1", level="task", steps=["패널 확인"])]
+        self.plan(nodes, "all")
+        self.plan(nodes, "all")
+        with open(path, "rb") as fh:
+            actual = fh.read().decode()
+        self.assertEqual(actual.replace('plan_key: "detail"\r\nlevel: "task"\r\n', '').replace(
+            '## 🧩 하위 작업\r\n- [ ] 패널 확인\r\n\r\n', ''), content)
+
+    def test_plan_does_not_repair_or_duplicate_without_approval(self):
+        nodes = self.export_plan()
+        self.plan(nodes, "all")
+        path = "abc/ABC-3.md"
+        original = self.read(path).replace('state: "backlog"', 'state:')
+        self.write(path, original)
+        self.plan(nodes, "all")
+        self.assertEqual(len(self.ok("board")["tickets"]), 4)
+        edited = original.split("## 🧩 하위 작업")[0]
+        self.write(path, edited)
+        self.plan(nodes, "all", fail=True)
+        self.assertEqual(self.read(path), edited)
+        self.assertEqual(len(self.ok("board")["tickets"]), 4)
+
+    def test_plan_reserves_annotation_key_and_fills_empty_properties(self):
+        self.write("abc/ABC-1.md", "---\ntitle: 상세 보기\nstate: backlog\nlevel:\n---\n## 🧩 하위 작업\n\n## Comments\n의견")
+        nodes = [dict(key="panel", id="ABC-1", level="task", steps=["닫기 확인"])]
+        self.plan(nodes, "all")
+        self.assertEqual(self.plan(nodes, "all")[0]["action"], "reuse")
+        self.assertEqual(self.read("abc/ABC-1.md").count("## 🧩 하위 작업"), 1)
+        row = self.ok("check", "ABC-1", "--step", "닫기 확인")
+        self.assertEqual((row["level"], row["plan_key"]), ("task", "panel"))
+        other = self.export_plan()[2]
+        del other["parent"]
+        other["key"] = "panel"
+        self.plan([other], "all", fail=True)
+        self.assertEqual(len(self.ok("board")["tickets"]), 1)
+
+    def test_plan_completion_cycle_and_unusual_links(self):
+        nodes = self.export_plan()
+        nodes.append(dict(nodes[2], key="proof", title="검수", level="subtask", parent="csv", depends_on=["save"]))
+        del nodes[-1]["steps"]
+        self.plan(nodes, "all", fail=True)
+        self.assertFalse(os.listdir(self.path("abc")))
+        self.write("abc/ABC-1.md", "---\nstate: backlog\ntitle: 양식\n---\n")
+        self.write("abc/ABC-2.md", '---\nstate: backlog\nparent: ["[[ABC-1]]"]\n---\n')
+        self.write("abc/ABC-3.md", '---\nstate: backlog\nparent: ["ABC-1","ABC-2"]\n---\n')
+        board = self.ok("board")
+        self.assertEqual(board["tickets"][0]["children"], ["ABC-2"])
+        self.assertEqual(len(board["skipped"]), 1)
+
+    def test_plan_stale_approval_does_not_change_existing_work(self):
+        nodes = self.export_plan()
+        self.write("abc/ABC-1.md", "---\nstate: backlog\ntitle: 고객 내보내기\n---\n원문")
+        nodes[0] = dict(key="export", id="ABC-1", level="epic")
+        path = self.env.file("input.json", nodes)
+        preview = self.env.file("preview.json", self.plan(nodes))
+        args = ["plan", "--project", "abc", "--file", path, "--apply", "all", "--approved-preview", preview]
+        self.ok("comment", "ABC-1", "--body-file", self.body)
+        self.assertIn("preview changed", self.fail(*args))
+        self.assertEqual(len(self.ok("board")["tickets"]), 1)
+        self.assertIsNone(self.ok("get", "ABC-1")["level"])
+        self.env.file("preview.json", self.plan(nodes))
+        self.assertEqual(self.ok(*args)[-1]["id"], "ABC-4")
+
     def test_create_get_list_children(self):
         one = self.ok("create", "--project", "abc", "--title", "세션 만료", "--body-file", self.body, "--label", "auth")
         self.assertEqual((one["id"], one["state"], one["state_type"], one["labels"]), ("ABC-1", "backlog", "backlog", ["auth"]))

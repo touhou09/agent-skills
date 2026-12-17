@@ -90,7 +90,8 @@ The tracker's native fields carry structure; the body does not repeat it.
   branch is the upper's base, so the chain lands in one merge (`deliver-ticket` §5,
   `orchestrate` `references/landing.md` "GitHub stacks"). Say it in the upper ticket's
   `🛠 구현 힌트` → `제약`: "base: <lower ticket> 브랜치 위에 stack".
-- **One ticket is one PR.** Too big to review as a single PR → propose sub-issues (parent
+- For hierarchy planning use [references/templates.md](references/templates.md) “Hierarchy plans” and the orchestrate breakdown flow. Level and work type are separate. Apply §4 to the whole draft.
+- **One implementation Task is one PR.** Too big to review as a single PR → propose sub-issues (parent
   relation) now; splitting the PR later instead of the ticket is not an option.
 - **A parent issue's body has no acceptance criteria and no implementation hints** — those
   belong to the children, and duplicating them guarantees they diverge. Keep

@@ -103,3 +103,16 @@ Korean; the title and the prose follow `tracker.<adapter>.language` (`write-tick
 
 - <무엇> — 재검토: <다시 볼 계기> (<발견한 티켓>)
 ```
+
+## Hierarchy plans
+
+Keep the work type independent of the level. For Markdown plans the renderer uses these compact Korean sections. Supply the content once. The title names the outcome, `outside` fills **🚫 범위 밖** on every level (없음 when empty), and each `verify` item names the observation and how to check it.
+
+| Level | Scope in `goal` | Verification in `verify` | Progress source |
+|---|---|---|---|
+| Epic | 🎯 배경 & 목표 — 누구의 어떤 문제를 어디까지 해결하는가 | ✅ 완료 조건 — 실제 사용 흐름으로 확인할 최종 결과 | 말단 티켓 완료 수와 별도 최종 검증 |
+| Story | 👤 사용자 결과 — 누가 어떤 상황에서 무엇을 할 수 있는가 | ✅ 완료 조건 — 사용자 행동과 관찰할 결과 | 하위 작업 완료 수와 시나리오 확인 |
+| Task | 🛠 변경 범위 — 한 PR에서 바꿀 동작과 경계 | ✅ 인수 조건 — 실행할 검사와 기대값 | 🧩 하위 작업 — 한 줄에 한 동작을 담은 체크리스트 |
+| Sub-task | 🎯 할 일 — 한 담당자가 남길 구체적인 산출물 | ✅ 확인 방법 — 증거와 판정 기준 | 티켓 상태와 검증 댓글 |
+
+Use numbered exit checks and an empty **⏸️ 보류** for Epic and Story. Keep implementation detail on the Task. Put only independently tracked steps in Sub-task records. Keep progress live in the tracker and Fleet, with no copied child lists or counters in prose. For a Spike, name the question, timebox and decision evidence in the corresponding scope and checks.

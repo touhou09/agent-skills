@@ -11,7 +11,7 @@ const FLEET_SECTIONS = [
   { id: "prs", label: "Pull requests", icon: "prs" },
   { id: "brief", label: "Brief", icon: "note" },
   { id: "stages", label: "Stages", icon: "flag" },
-  { id: "tickets", label: "Tickets", icon: "kanban" },
+  { id: "tickets", label: "티켓", icon: "kanban" },
   { id: "todo", label: "To-do", icon: "check" },
   { id: "sent", label: "Sent", icon: "chat" },
   { id: "timeline", label: "Timeline", icon: "list" },
@@ -619,6 +619,8 @@ function pressureCard() {
 
 // Tickets (dash.py tickets_report via /api/fleet/tickets): each project folder of the markdown tracker, its ticket
 // counts per state and the tickets in progress, linked to Obsidian. Absent for a tracker that cannot list its projects.
+const TICKET_STATE_NAMES = new Map([["backlog", "백로그"], ["todo", "할 일"], ["started", "진행 중"], ["review", "검토 중"], ["completed", "완료"], ["canceled", "취소"]]);
+const ticketState = (state) => TICKET_STATE_NAMES.get(state) || state || "상태 없음";
 const TICKET_STATES = [["backlog", ""], ["todo", ""], ["started", "accent"], ["review", "warn"], ["completed", "good"], ["canceled", ""]];
 // The Tickets page reads every 5 s while it is open; elsewhere the sidebar count and the card take 20 s.
 async function pollTickets() {
@@ -638,22 +640,22 @@ async function pollTickets() {
   if (["overview", "tickets"].includes(S.section) && !F.kbDrag) renderView();
 }
 const ticketsOpen = () => ((F.tickets || {}).columns || []).filter((c) => !TICKET_DONE.includes(c.state)).reduce((n, c) => n + c.tickets.length, 0) || null;
-const skippedNote = (rep) => (rep.skipped || []).length ? `<div class="empty">${tag(`${rep.skipped.length} unreadable`, "warn", "alert")}
+const skippedNote = (rep) => (rep.skipped || []).length ? `<div class="empty">${tag(`${rep.skipped.length}개 읽기 실패`, "warn", "alert")}
   <span class="ellipsis" title="${esc(rep.skipped.map((s) => `${s.file}: ${s.error}`).join("\n"))}">${esc(rep.skipped.map((s) => s.file).join(", "))}</span></div>` : "";
 function ticketsCard() {
   pollTickets();
   const rep = F.tickets;
   if (!rep || rep.unsupported) return "";
-  const head = `<div class="card-head"><h3>Tickets</h3><span class="aside">${rep.board ? link(rep.board, `Board ${icon("arrow")}`, "go") : ""}</span></div>`;
+  const head = `<div class="card-head"><h3>티켓</h3><span class="aside">${rep.board ? link(rep.board, `보드 ${icon("arrow")}`, "go") : ""}</span></div>`;
   if (rep.error) return `<div class="card">${head}<div class="empty">${esc(rep.error)}</div></div>`;
-  if (!(rep.projects || []).length) return `<div class="card">${head}<div class="empty">No project folders yet.</div></div>`;
+  if (!(rep.projects || []).length) return `<div class="card">${head}<div class="empty">프로젝트 폴더가 없습니다.</div></div>`;
   const tone = Object.fromEntries(TICKET_STATES), order = TICKET_STATES.map(([s]) => s);
   const rows = rep.projects.map((p) => {
     const states = Object.keys(p.counts).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
-    const counts = states.map((s) => tag(`${s} ${p.counts[s]}`, tone[s] || "")).join(" ");
-    const active = p.active.map((t) => `<li class="sub">${tag(t.state, tone[t.state] || "")}<span class="mono">${link(t.url, esc(t.id))}</span>
+    const counts = states.map((s) => tag(`${ticketState(s)} ${p.counts[s]}`, tone[s] || "")).join(" ");
+    const active = p.active.map((t) => `<li class="sub">${tag(ticketState(t.state), tone[t.state] || "")}<span class="mono">${link(t.url, esc(t.id))}</span>
       <span class="grow ellipsis" title="${esc(t.title || "")}">${esc(t.title || "")}</span></li>`).join("");
-    return `<li><b class="mono">${esc(p.key)}</b><span class="grow muted">${esc(p.name)}</span><span class="end wrap">${counts || "no tickets"}</span></li>${active}`;
+    return `<li><b class="mono">${esc(p.key)}</b><span class="grow muted">${esc(p.name)}</span><span class="end wrap">${counts || "티켓 없음"}</span></li>${active}`;
   }).join("");
   return `<div class="card">${head}<ul class="rows">${rows}</ul>${skippedNote(rep)}</div>`;
 }
@@ -661,14 +663,20 @@ function ticketsCard() {
 // Tickets page: the same report's columns (dash.py board_columns) as a read-only kanban, like the Obsidian Board.base
 // view. A done column shows its newest TICKET_DONE_SHOWN until its "N more" is clicked.
 const TICKET_DONE = ["completed", "canceled"], TICKET_DONE_SHOWN = 25;
+const TICKET_LEVELS = { epic: "에픽", story: "스토리", task: "작업", subtask: "하위 작업" };
 function ticketCard(t, urls, targets) {
-  const parent = t.parent ? link(urls[t.parent], tag(`↑ ${t.parent}`, "", ""), "kb-parent") : "";
+  const level = Object.hasOwn(TICKET_LEVELS, t.level) ? tag(TICKET_LEVELS[t.level], "info", "") : "";
+  const relations = [["상위", t.parent ? [t.parent] : []], ["하위", t.children], ["선행", t.depends_on], ["관련", t.related]]
+    .filter(([, ids]) => ids?.length)
+    .map(([name, ids]) => `<div class="kb-rel"><span>${name}</span>${ids.map((id) => link(urls[id], esc(id))).join(" · ")}</div>`).join("");
+  const progress = (label, done, total) => total ? `<div class="kb-progress"><span>${label}</span><progress aria-label="${label} 완료" value="${esc(done)}" max="${esc(total)}"></progress><span>${esc(done)}/${esc(total)}</span></div>` : "";
   // The state menu is the move without a mouse (touch, keyboard); dragging the card does the same.
-  const menu = `<select class="kb-move" data-kb-move="${esc(t.id)}" data-kb-from="${esc(t.state)}" aria-label="Move ${esc(t.id)} to state">
-    ${t.state ? "" : '<option value="" selected>no state</option>'}${targets.map((s) => `<option value="${esc(s)}"${s === t.state ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>`;
+  const menu = `<select class="kb-move" data-kb-move="${esc(t.id)}" data-kb-from="${esc(t.state)}" aria-label="${esc(t.id)} 상태 변경">
+    ${t.state ? "" : '<option value="" selected>상태 없음</option>'}${targets.map((s) => `<option value="${esc(s)}"${s === t.state ? " selected" : ""}>${esc(ticketState(s))}</option>`).join("")}</select>`;
   return `<li class="kb-card" draggable="true" data-kb-id="${esc(t.id)}" data-kb-state="${esc(t.state)}"><div class="kb-top"><span class="mono">${link(t.url, esc(t.id))}</span><span class="when">${esc((t.updated_at || "").slice(0, 10))}</span></div>
     <div class="kb-title">${esc(t.title || "")}</div>
-    <div class="kb-foot"><div class="kb-tags">${(t.labels || []).map((l) => tag(l, "", "")).join("")}${parent}</div>${menu}</div></li>`;
+    ${relations}${progress("하위 티켓", t.progress?.done, t.progress?.total)}${progress("체크리스트", t.step_done, t.step_total)}
+    <div class="kb-foot"><div class="kb-tags">${level}${(t.labels || []).map((l) => tag(l, "", "")).join("")}</div>${menu}</div></li>`;
 }
 
 // A move (POST /api/fleet/tickets/state, tracker.py set-state): the card moves at once; the server refuses a ticket
@@ -695,18 +703,18 @@ async function moveTicket(id, from, to, undo = false) {
 function kbNote() {
   const m = F.kbNote;
   if (!m || Date.now() > (m.until || Infinity)) return "";
-  const what = `<span class="mono">${esc(m.id)}</span> ${esc(m.from || "no state")} → <b>${esc(m.to)}</b>`;
-  if (m.busy) return `<div class="kb-note muted"><span>Moving ${what}…</span></div>`;
-  if (!m.ok) return `<div class="kb-note">${tag("not moved", "bad", "fail")}<span>${what}: ${esc(m.reason || "")}</span></div>`;
-  return `<div class="kb-note">${tag(m.undo ? "moved back" : "moved", "good", "check")}<span>${what}</span>${m.undo || !m.from ? "" : '<button class="chip ack" type="button" data-kb-undo>Undo</button>'}</div>`;
+  const what = `<span class="mono">${esc(m.id)}</span> ${esc(ticketState(m.from))} → <b>${esc(ticketState(m.to))}</b>`;
+  if (m.busy) return `<div class="kb-note muted"><span>이동 중 ${what}…</span></div>`;
+  if (!m.ok) return `<div class="kb-note">${tag("이동 실패", "bad", "fail")}<span>${what}: ${esc(m.reason || "")}</span></div>`;
+  return `<div class="kb-note">${tag(m.undo ? "되돌림" : "이동 완료", "good", "check")}<span>${what}</span>${m.undo || !m.from ? "" : '<button class="chip ack" type="button" data-kb-undo>실행 취소</button>'}</div>`;
 }
 function fleetTickets() {
   pollTickets();
   const rep = F.tickets;
-  const head = `<div class="view-head"><div><h2>Tickets</h2><p>Every ticket of the markdown tracker by state, the same set as the Obsidian board: started, backlog, any other state, then the newest completed and canceled. Drag a card to another column, or pick its state in the card's menu, to move it.</p></div>
-    ${rep && rep.board ? link(rep.board, `Board ${icon("arrow")}`, "go") : ""}</div>`;
-  if (!rep) return head + '<div class="loading">Loading…</div>';
-  if (rep.unsupported) return head + '<div class="card"><div class="empty">This page needs the markdown tracker (tracker.adapter: markdown).</div></div>';
+  const head = `<div class="view-head"><div><h2>티켓</h2><p>카드를 끌거나 상태 메뉴로 이동하세요. 하위 티켓은 가장 아래 단계에서 완료한 수를 표시하며 취소한 티켓은 제외합니다.</p></div>
+    ${rep && rep.board ? link(rep.board, `보드 ${icon("arrow")}`, "go") : ""}</div>`;
+  if (!rep) return head + '<div class="loading">불러오는 중…</div>';
+  if (rep.unsupported) return head + '<div class="card"><div class="empty">Markdown 트래커가 필요합니다.</div></div>';
   if (rep.error) return head + `<div class="card"><div class="empty">${esc(rep.error)}</div></div>`;
   const cols = rep.columns || [], all = cols.flatMap((c) => c.tickets), n = {};
   all.forEach((t) => { n[t.project] = (n[t.project] || 0) + 1; });
@@ -716,11 +724,11 @@ function fleetTickets() {
     const ts = c.tickets.filter((t) => cur === "*" || t.project === cur);
     const cut = TICKET_DONE.includes(c.state) && !F.ticketsAll.has(c.state) ? TICKET_DONE_SHOWN : Infinity;
     const tone = Object.fromEntries(TICKET_STATES)[c.state] || "";
-    return `<section class="kb-col" data-kb-col="${esc(c.state)}"><header>${tag(c.state || "no state", tone)}<span class="n">${ts.length}</span></header>
-      <ul>${ts.slice(0, cut).map((t) => ticketCard(t, urls, targets)).join("") || '<li class="kb-none">none</li>'}</ul>
-      ${ts.length > cut ? `<button class="chip" type="button" data-kb-more="${esc(c.state)}">${ts.length - cut} more</button>` : ""}</section>`;
+    return `<section class="kb-col" data-kb-col="${esc(c.state)}"><header>${tag(ticketState(c.state), tone)}<span class="n">${ts.length}</span></header>
+      <ul>${ts.slice(0, cut).map((t) => ticketCard(t, urls, targets)).join("") || '<li class="kb-none">없음</li>'}</ul>
+      ${ts.length > cut ? `<button class="chip" type="button" data-kb-more="${esc(c.state)}">${ts.length - cut}개 더 보기</button>` : ""}</section>`;
   }).join("");
-  const chipRow = names.length > 1 ? `<div class="proj-chips">${chips("tickets_project", [["*", "All projects", all.length], ...names.map((x) => [x, x, n[x]])], cur)}</div>` : "";
+  const chipRow = names.length > 1 ? `<div class="proj-chips">${chips("tickets_project", [["*", "전체 프로젝트", all.length], ...names.map((x) => [x, x, n[x]])], cur)}</div>` : "";
   return `${head}${chipRow}${skippedNote(rep)}${kbNote()}<div class="kb">${board}</div>`;
 }
 
