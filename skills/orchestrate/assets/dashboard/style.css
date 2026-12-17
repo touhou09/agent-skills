@@ -666,6 +666,11 @@ table.sent details > summary { cursor: pointer; max-width: 720px; }
 .kb-prose :is(ul,ol) { padding-left: 1.5em; }
 .kb-prose .kb-check { list-style: none; margin-left: -1.5em; }
 .kb-check input { margin: 0 var(--s2) 0 0; vertical-align: middle; }
+@media (forced-colors: none) {
+  .kb-check input { appearance: none; width: 16px; height: 16px; border: 1px solid var(--ink-2); border-radius: 4px; opacity: 1; }
+  .kb-check input:checked { background: var(--accent-ink); border-color: var(--accent-ink); }
+  .kb-check input:checked::before { content: ""; display: block; width: 4px; height: 8px; margin: 1px 4px; border: solid var(--panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+}
 .kb-prose a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
 .kb-prose blockquote { border-left: 3px solid var(--accent); margin: var(--s3) 0; padding: var(--s2) var(--s4); background: var(--accent-wash); }
 .kb-prose code { font: .9em/1.6 var(--mono); background: var(--panel-2); border-radius: var(--r-sm); padding: 2px 4px; }
@@ -688,7 +693,7 @@ table.sent details > summary { cursor: pointer; max-width: 720px; }
 .kb-card.dragging { opacity: 0.45; }
 .kb-col.drop { border-color: var(--accent); background: var(--accent-wash); }
 .kb-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s2); margin-top: var(--s1); }
-.kb-move { flex: none; max-width: 96px; height: 22px; font: inherit; font-size: var(--t-xs); color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 0 2px; margin-left: auto; }
+.kb-move { scroll-margin-block-start: 100px; flex: none; max-width: 96px; height: 22px; font: inherit; font-size: var(--t-xs); color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 0 2px; margin-left: auto; }
 @media (max-width: 640px) {
   .kb-detail > header { padding: max(var(--s1), env(safe-area-inset-top)) var(--s3) var(--s1) var(--s4); }
   .kb-reader { padding: var(--s4) var(--s4) calc(var(--s6) + env(safe-area-inset-bottom)); }

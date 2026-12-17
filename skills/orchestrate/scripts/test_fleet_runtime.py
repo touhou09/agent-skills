@@ -240,11 +240,16 @@ const main = {scrollTop: 730}, S = {section: "tickets", filters: {tickets_projec
 let board = {scrollLeft: 123}, focused, opened, selection = "";
 const isFleet = () => true, getSelection = () => selection;
 const title = {focus(opts) { focused = opts; }};
+let movedTo, redraws = 0;
+const renderView = () => redraws++;
+const move = {dataset: {kbFrom: "completed"}, focus() {}, scrollIntoView(opts) { movedTo = opts; }};
 const document = {addEventListener(name, fn) { handlers[name] = fn; },
+  querySelectorAll() { return []; },
   querySelector(sel) {
     if (sel === ".main") return main;
     if (sel === ".kb") return board;
     if (sel.includes("ABC-2") && sel.includes(".kb-title")) return title;
+    if (sel.includes("ABC-2") && sel.includes(".kb-move")) return move;
     return null;
   }};
 """ + source + """
@@ -279,8 +284,14 @@ async function click(tag, detail = 1) {
   assert.equal(await click("span"), null);
   assert.equal(await click(".kb-title", 0), "ABC-2");
   selection = "";
-  F.kbDrag = {id: "ABC-2"};
+  F.kbDrag = {id: "ABC-2", from: "started"};
   assert.equal(await click("span"), null);
+  handlers.drop({target: {closest: () => ({dataset: {kbCol: "started"}})}, preventDefault() {}});
+  assert.equal(redraws, 1);
+  const menu = {closest: () => card, matches: sel => sel === "select", dataset: {kbFrom: "started"}};
+  document.activeElement = {closest: () => menu};
+  rememberTicketBoard()();
+  assert.deepEqual(movedTo, {block: "nearest", inline: "nearest"});
 })();
 """
         run = subprocess.run(["node"], input=script, text=True, capture_output=True)

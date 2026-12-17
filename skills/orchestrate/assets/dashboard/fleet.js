@@ -765,12 +765,15 @@ function rememberTicketBoard(id) {
   return () => {
     if (!isFleet() || S.section !== "tickets") return;
     const current = document.querySelector(".kb");
+    if (current) current.scrollLeft = left;
+    main.scrollTop = top;
     if (key && !document.querySelector(".kb-detail[open]")) {
       const opener = document.querySelector(`[data-kb-id="${CSS.escape(key)}"] ${target}`);
       (opener || document.querySelector("#view")).focus({ preventScroll: true });
+      if (opener && target === ".kb-move" && opener.dataset.kbFrom !== control.dataset.kbFrom) {
+        opener.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
     }
-    if (current) current.scrollLeft = left;
-    main.scrollTop = top;
   };
 }
 
@@ -2041,5 +2044,15 @@ document.addEventListener("dragend", () => { const was = F.kbDrag; F.kbDrag = nu
   document.querySelectorAll(".kb-card.dragging").forEach((c) => c.classList.remove("dragging"));
   if (was && isFleet() && S.section === "tickets") renderView(); });
 document.addEventListener("dragover", (e) => { const col = kbCol(e); if (!col) return; e.preventDefault(); if (!col.classList.contains("drop")) { kbClear(); col.classList.add("drop"); } });
-document.addEventListener("drop", (e) => { const col = kbCol(e); if (!col) return; e.preventDefault(); const d = F.kbDrag; F.kbDrag = null; kbClear(); moveTicket(d.id, d.from, col.dataset.kbCol); });
+document.addEventListener("drop", (e) => {
+  const col = kbCol(e);
+  if (!col) return;
+  e.preventDefault();
+  const d = F.kbDrag;
+  F.kbDrag = null;
+  kbClear();
+  // Even a no-op drop must flush a redraw deferred during the drag.
+  if (d.from === col.dataset.kbCol || F.kbBusy) renderView();
+  else moveTicket(d.id, d.from, col.dataset.kbCol);
+});
 document.addEventListener("change", (e) => { const s = e.target.closest && e.target.closest("select[data-kb-move]"); if (s) moveTicket(s.dataset.kbMove, s.dataset.kbFrom, s.value); });
