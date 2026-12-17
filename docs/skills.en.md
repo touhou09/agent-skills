@@ -1,4 +1,4 @@
-<!-- translated-from: d6e25d5461c6480d73aba624dbfa8814bc067210 -->
+<!-- translated-from: 0ca092449525b44d7ffe65dc3fec4b2e423840aa -->
 # Skill catalog
 
 This page covers the 41 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 8 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
@@ -244,7 +244,7 @@ Monitors configured public channels for mentions and replies when requested. Use
 ## Adapters
 
 ### use-tracker
-- On Markdown, read the subtree and comments with `outline`, preview or selectively apply a `plan`, and `check` a verified step.
+- On Markdown, use `detail` for a single board ticket’s description and comments. Read the subtree and comments with `outline`, preview or selectively apply a `plan`, and `check` a verified step.
 - **When:** Reading, searching, creating, labeling, commenting on, or changing the state of tickets, and whenever a script needs ticket data.
 - **What it does:**
   - The tracker is resolved in this order: program config → `~/.claude/agent-skills.json` → the default, linear.
