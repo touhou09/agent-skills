@@ -19,10 +19,11 @@ def require(ok, message):
 def comments_heading(body):
     """Find the first tracker heading outside fenced Markdown examples."""
     fence = None
-    for line in re.finditer(r"^## Comments[ \t]*\r?$|^ {0,3}(`{3,}|~{3,})(.*)$", body, re.M):
-        marker, rest = line.groups()
+    pattern = r"^## Comments[ \t]*\r?$|^ {0,3}((?:[-+*]|\d{1,9}[.)]) +)?(`{3,}|~{3,})(.*)$"
+    for line in re.finditer(pattern, body, re.M):
+        item, marker, rest = line.groups()
         if fence:
-            if marker and marker.startswith(fence) and not rest.strip():
+            if not item and marker and marker.startswith(fence) and not rest.strip():
                 fence = None
         elif not marker:
             return line
