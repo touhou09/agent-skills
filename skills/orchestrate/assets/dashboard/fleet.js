@@ -640,7 +640,7 @@ async function pollTickets() {
   F.ticketsBusy = false;
   if (F.kbBusy || F.kbGen !== gen) return;  // read before a move landed: it would undo the card's move on screen
   F.tickets = got; F.ticketsAt = Date.now();
-  if (got.columns) checkOpenTicket(document.querySelector(".kb-detail[open]"), got.columns);
+  if (got.columns) checkOpenTicket(document.querySelector(".kb-detail[open]"), got.columns, got.skipped);
   if (!isFleet() || JSON.stringify(F.tickets) === was) return;
   fleetSidebar();
   if (["overview", "tickets"].includes(S.section) && !F.kbDrag) renderView();
@@ -672,7 +672,7 @@ const TICKET_DONE = ["completed", "canceled"], TICKET_DONE_SHOWN = 25;
 const TICKET_LEVELS = { epic: "에픽", story: "스토리", task: "작업", subtask: "하위 작업" };
 // A small Markdown subset. Emit only our own tags, never interpret HTML, images or app links.
 function ticketInline(text) {
-  const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|!?\[([^\[\]]+)\]\((https?:\/\/[^\s<>"'()\\]+)\)/gi;
+  const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|!\[(?:[^\[\]]|\[[^\[\]]*\])*\]\([^)]*\)|\[([^\[\]]+)\]\((https?:\/\/[^\s<>"'()\\]+)\)/gi;
   let html = "", at = 0;
   for (const m of text.matchAll(tokens)) {
     html += esc(text.slice(at, m.index));
@@ -700,6 +700,7 @@ function ticketMarkdown(text) {
       if (lists.at(-1)?.indent === indent) blocks.push("</li>");
       else {
         lists.push({ indent, kind });
+        // Markdown numbers a continuous list from its first marker, even for repeated "1.".
         const start = kind === "ol" ? parseInt(item[2], 10) : 1;
         blocks.push(start === 1 ? "<" + kind + ">" : `<ol start="${start}">`);
       }
@@ -731,8 +732,10 @@ function ticketMarkdown(text) {
 }
 
 const TICKET_ERROR = '<p role="alert">티켓을 불러올 수 없습니다. 보드에서 티켓을 다시 확인하세요.</p>';
-function checkOpenTicket(dialog, columns) {
+function checkOpenTicket(dialog, columns, skipped = []) {
   if (!dialog || dialog.dataset.missing || columns.some((c) => c.tickets.some((t) => t.id === dialog.dataset.ticket))) return;
+  // A temporarily unreadable file may reappear on the next poll.
+  if (skipped.some((row) => row.file.endsWith("/" + dialog.dataset.ticket + ".md"))) return;
   dialog.dataset.missing = "true";
   dialog.querySelector(".kb-content").innerHTML = TICKET_ERROR;
 }

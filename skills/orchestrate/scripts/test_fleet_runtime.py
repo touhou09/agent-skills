@@ -247,6 +247,8 @@ assert.equal(md.match(/type="checkbox" disabled/g).length, 2);
 const nested = ticketMarkdown('3. parent\n   - child\n4. sibling\n\n5. next');
 assert.match(nested, /<ol start="3"><li>parent<ul><li>child<\/li><\/ul><\/li><li>sibling<\/li><\/ol><ol start="5">/);
 assert.doesNotMatch(ticketMarkdown('![photo](https://example.test/image)'), /<a |<img/);
+assert.doesNotMatch(ticketMarkdown('![see [link](https://example.test)](https://example.test/image)'), /<a |<img/);
+assert.match(ticketMarkdown('1. first\n1. next'), /<ol><li>first<\/li><li>next<\/li><\/ol>/);
 const unsafe = ticketMarkdown('<img src=x onerror=alert(1)>\n<script>alert(1)</script>\n' +
   '[x](javascript:alert(1)) [x](data:text/html,no) [x](file:///tmp/demo) [x](obsidian://open?a) ' +
   '[x](//example.test) [x](https://example.test/"onclick="x) [ok](https://example.test/a?b=1&c=2)');
@@ -286,7 +288,9 @@ const fetch = (url, options) => new Promise(resolve => {
   second.querySelector = () => area;
   checkOpenTicket(second, [{tickets: [{id: "ABC-3"}]}]);
   assert.match(area.innerHTML, /Last/);
-  checkOpenTicket(second, [{tickets: []}]);
+  checkOpenTicket(second, [{tickets: []}], [{file: "abc/ABC-3.md"}]);
+  assert.match(area.innerHTML, /Last/);
+  checkOpenTicket(second, [{tickets: []}], [{file: "abc/ABC-1.md"}]);
   assert.match(area.innerHTML, /role="alert"/);
   assert.doesNotMatch(area.innerHTML, /Last/);
 })();
