@@ -1,6 +1,6 @@
 ---
 name: record-progress
-description: "Use when work reaches a moment the shared record should show — a PR opened, review requested, a merge or deploy verified, an investigation or design concluded, follow-up work found — or the user asks for the record without ending the session: \"티켓 갱신해줘\", \"노트에 남겨줘\", \"작업 기록 남겨줘\", \"KB에 정리해줘\", bare \"정리해줘\"/\"마무리해줘\", \"update the ticket\", \"log this\". Splits state (tracker) from reasoning (notes). Ending the session is end-session."
+description: "Record state in tracker and reasoning in notes without closing (\"티켓 갱신\", \"정리해줘\", \"log this\"). Not closing (end-session)."
 ---
 
 # Record progress

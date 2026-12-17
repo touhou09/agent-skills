@@ -1,6 +1,6 @@
 ---
 name: ui-review
-description: "Use before a mockup, a screen or a UI PR is shown to a person, and after a person points out a UI problem — the gate that measures layout and consistency and walks the flow. \"UI 리뷰해줘\", \"시안 점검해줘\", \"화면 밸런스 봐줘\", \"보여주기 전에 UI 확인해줘\". Taking and posting screenshots is deliver-ticket's visual-evidence."
+description: "Audit layout, consistency, and flow before showing a mockup or UI PR (\"UI 리뷰\", \"시안 점검\"). Not screenshots (deliver-ticket)."
 ---
 
 # UI review

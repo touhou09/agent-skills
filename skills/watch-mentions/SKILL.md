@@ -1,6 +1,6 @@
 ---
 name: watch-mentions
-description: "Use when the user wants chat that concerns them picked up as work — \"멘션 감시\", \"나한테 온 슬랙 정리해줘\", \"내가 말한 스레드에 새 답글 있어?\", \"watch my mentions\" — and for each round of the watch-mentions automation. Not for posting to Slack (slack-post) or for GitHub review requests (watch-prs)."
+description: "Turn relevant chat mentions and thread replies into work (\"멘션 감시\", \"슬랙 정리\"). Not posting or PRs (watch-prs)."
 ---
 
 # Watch mentions

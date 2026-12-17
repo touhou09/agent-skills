@@ -98,7 +98,7 @@ python3 scripts/agy_skills.py link
 python3 scripts/agy_skills.py status
 ```
 
-リンク先はチェックアウトの更新に追随します。このチェックアウトを指すリンクだけを削除するには `python3 scripts/agy_skills.py unlink` を実行します。`agy` では `/skills` で読み込まれたスキルを確認でき、`/skills reload` で実行中のセッションに変更を反映できます。CLI では、`~/.gemini/skills/` のスキルが同名のワークスペースのスキルや `~/.gemini/config/` のスキルより優先されます。Antigravity App はこのフォルダーを読みません（[カスタマイズの検出](https://antigravity.google/docs/customization-discovery/)）。
+リンク先はチェックアウトの更新に追随します。このチェックアウトを指すリンクだけを削除するには `python3 scripts/agy_skills.py unlink` を実行します。特定のスキルを除外するには `--exclude <skill>`（複数回・カンマ区切り可）を渡すか、`~/.config/agent-skills/agy-exclude.txt` に 1 行 1 件で記述します（`#` コメントは無視、`--exclude-file <path>` で上書き可）。以後の `link` 実行でも除外スキルは再リンクされません。`agy` では `/skills` で読み込まれたスキルを確認でき、`/skills reload` で実行中のセッションに変更を反映できます。CLI では、`~/.gemini/skills/` のスキルが同名のワークスペースのスキルや `~/.gemini/config/` のスキルより優先されます。Antigravity App はこのフォルダーを読みません（[カスタマイズの検出](https://antigravity.google/docs/customization-discovery/)）。
 
 セッションや一回の実行で使うモデルは `--model <id>` で選びます。アカウントで使える ID は `agy models` で一覧できます（[モデル](https://antigravity.google/docs/models/)）。ヘッドレスモード（`agy -p`）では、不明なモデル ID を指定すると別のモデルに切り替えずに失敗します（[ヘッドレスモード](https://antigravity.google/docs/cli/headless/)）。
 

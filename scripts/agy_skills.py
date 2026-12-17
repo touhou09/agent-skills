@@ -2,6 +2,7 @@
 """Link this checkout's skills into the skill folder Antigravity CLI (agy) reads: ~/.gemini/skills."""
 
 import argparse
+import os
 import pathlib
 import sys
 
@@ -24,13 +25,51 @@ def skills_in(source, allow_empty=False):
     return skills
 
 
-def inspect_links(skills, target, action):
+def default_exclude_file():
+    config_dir = os.environ.get("AGENT_SKILLS_CONFIG_DIR") or "~/.config/agent-skills"
+    return pathlib.Path(config_dir).expanduser() / "agy-exclude.txt"
+
+
+def parse_exclude_values(values):
+    excluded = set()
+    for raw in values or ():
+        for part in raw.split(","):
+            name = part.strip()
+            if name:
+                excluded.add(name)
+    return excluded
+
+
+def read_exclude_file(path):
+    excluded = set()
+    for line in pathlib.Path(path).expanduser().read_text(encoding="utf-8").splitlines():
+        name = line.split("#", 1)[0].strip()
+        if name:
+            excluded.add(name)
+    return excluded
+
+
+def load_excludes(values=None, exclude_file=None):
+    excluded = parse_exclude_values(values)
+    if exclude_file is not None:
+        excluded.update(read_exclude_file(exclude_file))
+    else:
+        default_path = default_exclude_file()
+        if default_path.is_file():
+            excluded.update(read_exclude_file(default_path))
+    return excluded
+
+
+def inspect_links(skills, target, action, exclude=()):
     target = pathlib.Path(target).expanduser()
+    excluded = set(exclude)
     plan = []
     conflicts = []
     for name, source in skills:
         entry = target / name
-        if entry.is_symlink():
+        if name in excluded:
+            state = "excluded"
+        elif entry.is_symlink():
             if entry.resolve(strict=False) == source:
                 state = "already-linked" if action == "link" else "would-unlink"
             else:
@@ -45,8 +84,8 @@ def inspect_links(skills, target, action):
     return plan, conflicts
 
 
-def link(skills, target, dry_run=False):
-    plan, conflicts = inspect_links(skills, target, "link")
+def link(skills, target, dry_run=False, exclude=()):
+    plan, conflicts = inspect_links(skills, target, "link", exclude)
     for name, _source, _entry, state in plan:
         print(f"{state} {name}")
     if conflicts:
@@ -76,9 +115,9 @@ def link(skills, target, dry_run=False):
     return 0
 
 
-def unlink(skills, target, dry_run=False, source_root=None):
+def unlink(skills, target, dry_run=False, source_root=None, exclude=()):
     # A conflict here is someone else's entry: leave it and still remove this checkout's links.
-    plan, _conflicts = inspect_links(skills, target, "unlink")
+    plan, _conflicts = inspect_links(skills, target, "unlink", exclude)
     if source_root is None and skills:
         source_root = skills[0][1].parent
     elif source_root is not None:
@@ -124,8 +163,8 @@ def unlink(skills, target, dry_run=False, source_root=None):
     return 0
 
 
-def status(skills, target):
-    plan, conflicts = inspect_links(skills, target, "link")
+def status(skills, target, exclude=()):
+    plan, conflicts = inspect_links(skills, target, "link", exclude)
     for name, _source, _entry, state in plan:
         display = "linked" if state == "already-linked" else "missing" if state == "would-link" else state
         print(f"{display} {name}")
@@ -138,19 +177,33 @@ def main(argv=None):
     parser.add_argument("--source", default=str(DEFAULT_SOURCE), help="directory containing skill folders")
     parser.add_argument("--target", default=str(DEFAULT_TARGET), help="Antigravity CLI user skills directory")
     parser.add_argument("--dry-run", action="store_true", help="show changes without writing")
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="SKILL",
+        help="skip a skill name (repeatable or comma-separated)",
+    )
+    parser.add_argument(
+        "--exclude-file",
+        default=None,
+        metavar="PATH",
+        help="file listing skill names to skip, one per line (default: ~/.config/agent-skills/agy-exclude.txt if present)",
+    )
     args = parser.parse_args(argv)
 
     try:
         skills = skills_in(args.source, allow_empty=args.action == "unlink")
+        excluded = load_excludes(args.exclude, args.exclude_file)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
 
     if args.action == "link":
-        return link(skills, args.target, args.dry_run)
+        return link(skills, args.target, args.dry_run, excluded)
     if args.action == "unlink":
-        return unlink(skills, args.target, args.dry_run, args.source)
-    return status(skills, args.target)
+        return unlink(skills, args.target, args.dry_run, args.source, excluded)
+    return status(skills, args.target, excluded)
 
 
 if __name__ == "__main__":
