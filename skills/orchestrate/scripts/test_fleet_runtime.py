@@ -232,6 +232,58 @@ class RuntimeAlerts(unittest.TestCase):
             self.assertFalse(any(i["type"] == "delivery_stalled" for i in app.tick()["items"]))
 
     @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
+    def test_ticket_markdown_and_delayed_detail(self):
+        assets = pathlib.Path(__file__).parents[1] / "assets/dashboard"
+        helpers = [line for line in (assets / "app.js").read_text().splitlines()
+                   if line.startswith(("const ESC =", "const esc ="))]
+        script = "\n".join(helpers) + """
+const document = {addEventListener() {}};
+const assert = require("node:assert/strict");
+""" + (assets / "fleet.js").read_text() + r"""
+const md = ticketMarkdown('## Notes\n- [x] one\n- [ ] two\n1. item\n> note\n```md\n## example\n```');
+for (const token of ['<h', 'Notes', '<ul>', '<ol>', '<blockquote>', '<pre><code>## example', 'disabled checked'])
+  assert.ok(md.includes(token), md);
+assert.equal(md.match(/type="checkbox" disabled/g).length, 2);
+const unsafe = ticketMarkdown('<img src=x onerror=alert(1)>\n<script>alert(1)</script>\n' +
+  '[x](javascript:alert(1)) [x](data:text/html,no) [x](file:///tmp/demo) [x](obsidian://open?a) ' +
+  '[x](//example.test) [x](https://example.test/"onclick="x) [ok](https://example.test/a?b=1&c=2)');
+assert.doesNotMatch(unsafe, /<img|<script|href="(?!https:\/\/example.test\/a\?b=1&amp;c=2")/);
+assert.match(unsafe, /href="https:\/\/example.test\/a\?b=1&amp;c=2"/);
+assert.match(unsafe, /rel="noopener noreferrer"/);
+const pending = [];
+F.token = "demo";
+const fetch = (url, options) => new Promise(resolve => {
+  assert.equal(options.headers["X-Dash-Token"], "demo");
+  pending.push({url, resolve});
+});
+(async () => {
+  const first = {open: true}, second = {open: true}, area = {innerHTML: ""};
+  const late = loadTicketDetail(first, area, "ABC-1");
+  first.open = false;
+  const current = loadTicketDetail(second, area, "ABC-2");
+  await Promise.resolve();
+  assert.deepEqual(pending.map(r => r.url), ["/api/fleet/tickets/ABC-1", "/api/fleet/tickets/ABC-2"]);
+  pending[1].resolve({ok: false, status: 404});
+  await current;
+  assert.match(area.innerHTML, /role="alert"/);
+  pending[0].resolve({ok: true, json: async () => ({id: "ABC-1", description: "old text"})});
+  await late;
+  assert.doesNotMatch(area.innerHTML, /old text/);
+  const read = loadTicketDetail(second, area, "ABC-3");
+  await Promise.resolve();
+  pending[2].resolve({ok: true, json: async () => ({
+    id: "ABC-3", description: "**Body**", comments: "### Last\n<script>bad</script>"
+  })});
+  await read;
+  assert.match(area.innerHTML, /<strong>Body<\/strong>/);
+  assert.match(area.innerHTML, /Last/);
+  assert.doesNotMatch(area.innerHTML, /<script>/);
+})();
+"""
+        run = subprocess.run(["node"], input=script, text=True, capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
     def test_ticket_card_relationships_and_progress(self):
         assets = pathlib.Path(__file__).parents[1] / "assets/dashboard"
         script = """
@@ -247,7 +299,7 @@ process.stdout.write(ticketCard(t, {"ABC-1":"obsidian://open"}, ["started", "com
         run = subprocess.run(["node"], input=script, text=True, capture_output=True)
         self.assertEqual(run.returncode, 0, run.stderr)
         for value in ("작업", "Bug", "1/2", "1/3", "진행 중", "선행", "ABC-3", "ABC-4", "&lt;bad&gt;",
-                      "obsidian://open", "data-kb-move", 'draggable="true"'):
+                      'aria-haspopup="dialog"', 'class="kb-title"', "obsidian://open", "data-kb-move", 'draggable="true"'):
             self.assertIn(value, run.stdout)
         self.assertNotIn("<bad>", run.stdout)
 
