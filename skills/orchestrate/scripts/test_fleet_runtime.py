@@ -244,6 +244,9 @@ const md = ticketMarkdown('## Notes\n- [x] one\n- [ ] two\n1. item\n> note\n```m
 for (const token of ['<h', 'Notes', '<ul>', '<ol>', '<blockquote>', '<pre><code>## example', 'disabled checked'])
   assert.ok(md.includes(token), md);
 assert.equal(md.match(/type="checkbox" disabled/g).length, 2);
+const nested = ticketMarkdown('3. parent\n   - child\n4. sibling\n\n5. next');
+assert.match(nested, /<ol start="3"><li>parent<ul><li>child<\/li><\/ul><\/li><li>sibling<\/li><\/ol><ol start="5">/);
+assert.doesNotMatch(ticketMarkdown('![photo](https://example.test/image)'), /<a |<img/);
 const unsafe = ticketMarkdown('<img src=x onerror=alert(1)>\n<script>alert(1)</script>\n' +
   '[x](javascript:alert(1)) [x](data:text/html,no) [x](file:///tmp/demo) [x](obsidian://open?a) ' +
   '[x](//example.test) [x](https://example.test/"onclick="x) [ok](https://example.test/a?b=1&c=2)');
@@ -266,9 +269,10 @@ const fetch = (url, options) => new Promise(resolve => {
   pending[1].resolve({ok: false, status: 404});
   await current;
   assert.match(area.innerHTML, /role="alert"/);
-  pending[0].resolve({ok: true, json: async () => ({id: "ABC-1", description: "old text"})});
+  const error = area.innerHTML;
+  pending[0].resolve({ok: true, json: async () => ({id: "ABC-1", description: "old text", comments: ""})});
   await late;
-  assert.doesNotMatch(area.innerHTML, /old text/);
+  assert.equal(area.innerHTML, error);
   const read = loadTicketDetail(second, area, "ABC-3");
   await Promise.resolve();
   pending[2].resolve({ok: true, json: async () => ({
@@ -278,6 +282,13 @@ const fetch = (url, options) => new Promise(resolve => {
   assert.match(area.innerHTML, /<strong>Body<\/strong>/);
   assert.match(area.innerHTML, /Last/);
   assert.doesNotMatch(area.innerHTML, /<script>/);
+  second.dataset = {ticket: "ABC-3"};
+  second.querySelector = () => area;
+  checkOpenTicket(second, [{tickets: [{id: "ABC-3"}]}]);
+  assert.match(area.innerHTML, /Last/);
+  checkOpenTicket(second, [{tickets: []}]);
+  assert.match(area.innerHTML, /role="alert"/);
+  assert.doesNotMatch(area.innerHTML, /Last/);
 })();
 """
         run = subprocess.run(["node"], input=script, text=True, capture_output=True)

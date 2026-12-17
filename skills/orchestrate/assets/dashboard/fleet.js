@@ -640,6 +640,7 @@ async function pollTickets() {
   F.ticketsBusy = false;
   if (F.kbBusy || F.kbGen !== gen) return;  // read before a move landed: it would undo the card's move on screen
   F.tickets = got; F.ticketsAt = Date.now();
+  if (got.columns) checkOpenTicket(document.querySelector(".kb-detail[open]"), got.columns);
   if (!isFleet() || JSON.stringify(F.tickets) === was) return;
   fleetSidebar();
   if (["overview", "tickets"].includes(S.section) && !F.kbDrag) renderView();
@@ -671,12 +672,13 @@ const TICKET_DONE = ["completed", "canceled"], TICKET_DONE_SHOWN = 25;
 const TICKET_LEVELS = { epic: "에픽", story: "스토리", task: "작업", subtask: "하위 작업" };
 // A small Markdown subset. Emit only our own tags, never interpret HTML, images or app links.
 function ticketInline(text) {
-  const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\[\]]+)\]\((https?:\/\/[^\s<>"'()\\]+)\)/gi;
+  const tokens = /`([^`]+)`|\*\*([^*]+)\*\*|!?\[([^\[\]]+)\]\((https?:\/\/[^\s<>"'()\\]+)\)/gi;
   let html = "", at = 0;
   for (const m of text.matchAll(tokens)) {
     html += esc(text.slice(at, m.index));
     if (m[1]) html += `<code>${esc(m[1])}</code>`;
     else if (m[2]) html += `<strong>${esc(m[2])}</strong>`;
+    else if (m[0].startsWith("!")) html += esc(m[0]);
     else html += `<a href="${esc(m[4])}" target="_blank" rel="noopener noreferrer">${esc(m[3])}</a>`;
     at = m.index + m[0].length;
   }
@@ -685,27 +687,37 @@ function ticketInline(text) {
 
 function ticketMarkdown(text) {
   const lines = text.split(/\r?\n/), blocks = [];
-  let list = "";
-  function closeList() {
-    if (list) blocks.push("</" + list + ">");
-    list = "";
+  const lists = [];
+  function closeLists(indent = -1) {
+    while (lists.length && lists.at(-1).indent > indent) blocks.push("</li></" + lists.pop().kind + ">");
   }
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i], item = line.match(/^\s*([-+*]|\d+[.)])\s+(.*)$/);
+    const line = lines[i], item = line.match(/^(\s*)([-+*]|\d{1,9}[.)])\s+(.*)$/);
     if (item) {
-      const kind = item[1].length > 1 ? "ol" : "ul";
-      if (kind !== list) { closeList(); list = kind; blocks.push("<" + list + ">"); }
-      const box = item[2].match(/^\[([xX ])\]\s+(.*)$/);
-      blocks.push(box ? `<li class="kb-check"><label><input type="checkbox" disabled${box[1] === " " ? "" : " checked"}>${ticketInline(box[2])}</label></li>`
-        : `<li>${ticketInline(item[2])}</li>`);
+      const indent = item[1].length, kind = item[2].length > 1 ? "ol" : "ul";
+      closeLists(indent);
+      if (lists.at(-1)?.indent === indent && lists.at(-1).kind !== kind) closeLists(indent - 1);
+      if (lists.at(-1)?.indent === indent) blocks.push("</li>");
+      else {
+        lists.push({ indent, kind });
+        const start = kind === "ol" ? parseInt(item[2], 10) : 1;
+        blocks.push(start === 1 ? "<" + kind + ">" : `<ol start="${start}">`);
+      }
+      const box = item[3].match(/^\[([xX ])\]\s+(.*)$/);
+      blocks.push(box ? `<li class="kb-check"><label><input type="checkbox" disabled${box[1] === " " ? "" : " checked"}>${ticketInline(box[2])}</label>`
+        : `<li>${ticketInline(item[3])}`);
       continue;
     }
-    closeList();
+    closeLists();
     if (!line.trim()) continue;
     const heading = line.match(/^ {0,3}(#{1,6})\s+(.+)$/), fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
     if (fence) {
-      const start = ++i, end = new RegExp("^ {0,3}" + fence[1][0] + "{" + fence[1].length + ",}\\s*$");
-      while (i < lines.length && !end.test(lines[i])) i++;
+      const start = ++i;
+      while (i < lines.length) {
+        const closing = lines[i].match(/^ {0,3}(`+|~+)\s*$/);
+        if (closing && closing[1].startsWith(fence[1])) break;
+        i++;
+      }
       blocks.push("<pre><code>" + esc(lines.slice(start, i).join("\n")) + "</code></pre>");
     } else if (heading) {
       const n = Math.min(6, heading[1].length + 2);
@@ -714,8 +726,15 @@ function ticketMarkdown(text) {
       blocks.push("<blockquote>" + ticketInline(line.replace(/^ *> ?/, "")) + "</blockquote>");
     } else blocks.push("<p>" + ticketInline(line) + "</p>");
   }
-  closeList();
+  closeLists();
   return blocks.join("");
+}
+
+const TICKET_ERROR = '<p role="alert">티켓을 불러올 수 없습니다. 보드에서 티켓을 다시 확인하세요.</p>';
+function checkOpenTicket(dialog, columns) {
+  if (!dialog || dialog.dataset.missing || columns.some((c) => c.tickets.some((t) => t.id === dialog.dataset.ticket))) return;
+  dialog.dataset.missing = "true";
+  dialog.querySelector(".kb-content").innerHTML = TICKET_ERROR;
 }
 
 async function loadTicketDetail(dialog, area, id) {
@@ -723,21 +742,22 @@ async function loadTicketDetail(dialog, area, id) {
     const r = await fleetRequest("/api/fleet/tickets/" + encodeURIComponent(id), { cache: "no-store" });
     if (!r.ok) throw new Error();
     const data = await r.json();
-    if (!dialog.open) return;
+    if (!dialog.open || dialog.dataset?.missing) return;
     if (data.id !== id) throw new Error();
     area.innerHTML = `<article class="kb-prose">${ticketMarkdown(data.description) || "<p>본문이 없습니다.</p>"}</article>
       <section class="kb-comments"><h3>댓글</h3><div class="kb-prose">${ticketMarkdown(data.comments) || "<p>댓글이 없습니다.</p>"}</div></section>`;
   } catch {
-    if (dialog.open) area.innerHTML = '<p role="alert">티켓을 불러올 수 없습니다. 보드에서 티켓을 다시 확인하세요.</p>';
+    if (dialog.open) area.innerHTML = TICKET_ERROR;
   }
 }
 
 function openTicket(id) {
-  const all = F.tickets.columns.flatMap((c) => c.tickets), t = all.find((row) => row.id === id);
+  const all = (F.tickets?.columns || []).flatMap((c) => c.tickets), t = all.find((row) => row.id === id);
   if (!t) return;
   // Keep the native modal outside #view. Each request owns its own dialog even across board redraws.
   const dialog = document.createElement("dialog");
   dialog.className = "kb-detail";
+  dialog.dataset.ticket = id;
   dialog.setAttribute("aria-labelledby", "kb-heading");
   dialog.lang = "ko";
   dialog.innerHTML = `<header><span class="mono">${esc(id)}</span>${tag(ticketState(t.state), Object.fromEntries(TICKET_STATES)[t.state] || "")}
