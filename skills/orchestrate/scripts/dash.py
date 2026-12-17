@@ -1287,10 +1287,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send(self, code, body=b"", ctype="application/json", etag=None):
+    def send(self, code, body=b"", ctype="application/json", etag=None, cache="no-cache"):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Content-Type-Options", "nosniff")
         if HEALTH.get("version"):  # an open page compares it with the one it loaded under, and reloads on a change
             self.send_header("X-Dash-Version", HEALTH["version"])
@@ -1388,6 +1388,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_cached(flow_report(path.rsplit("/", 1)[1]))
         if path == "/api/fleet/tickets":
             return self.send_cached(tickets_cached())
+        m = re.fullmatch(r"/api/fleet/tickets/([A-Z0-9][A-Z0-9_-]*-\d+)", path)
+        if m:
+            if self.headers.get("X-Dash-Token") != TOKEN:
+                return self.send(403, b'{"error":"forbidden"}')
+            detail = ticket_detail(m.group(1))
+            if detail is None:
+                return self.send(404, b'{"error":"ticket unavailable"}', cache="no-store")
+            return self.send(200, json.dumps(detail).encode(), cache="no-store")
         if path == "/api/fleet/brief":
             return self.send_cached(json.dumps(brief_report(), ensure_ascii=False).encode())
         if path == "/api/fleet/sent":
@@ -1806,6 +1814,15 @@ TICKETS = {"at": 0.0, "body": b""}
 
 LEFT = {}  # ticket id -> (state it left, monotonic time): its Undo may go back to a column the move emptied
 UNDO_S = 60
+
+
+def ticket_detail(issue_id, config=None):
+    """Keep prose out of the shared board cache and tracker diagnostics out of the response."""
+    cmd = [sys.executable, str(tracker_path())] + (["--config", config] if config else [])
+    try:
+        return sh(cmd + ["detail", issue_id], timeout=20)
+    except SourceError:
+        return None
 
 
 def ticket_move(body, config=None):

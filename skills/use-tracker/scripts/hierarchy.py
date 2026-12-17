@@ -16,9 +16,29 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def comments_heading(body):
+    """Find the first tracker heading outside fenced Markdown examples."""
+    fence, indent = None, 0
+    pattern = r"^## Comments[ \t]*\r?$|^( *)((?:[-+*]|\d{1,9}[.)]) +)?(`{3,}|~{3,})(.*)$"
+    for line in re.finditer(pattern, body, re.M):
+        spaces, item, marker, rest = line.groups()
+        # A top-level heading or fence can also end the enclosing list item.
+        if indent and len(spaces or "") < indent:
+            fence, indent = None, 0
+        if fence:
+            if not item and marker and len(spaces) <= indent + 3 and marker.startswith(fence) and not rest.strip():
+                fence, indent = None, 0
+        elif not marker:
+            return line
+        elif len(spaces) <= 3 and (marker[0] == "~" or "`" not in rest):
+            fence = marker
+            indent = len(spaces + item) if item else 0
+    return None
+
+
 def step_span(body):
     """Only the managed checklist, never acceptance criteria or comments."""
-    end = re.search(r"^## Comments[ \t]*$", body, re.M)
+    end = comments_heading(body)
     description = body[:end.start()] if end else body
     start = re.search("^" + STEPS + "$", description, re.M)
     if not start:
