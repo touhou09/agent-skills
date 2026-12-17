@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: "Turn a transcript or a finished program into lessons-ledger rows and skill edits, through three parallel reviewers. Use for reflect, \"스킬에 반영해줘\", \"스킬이 왜 안 떴어\", \"이 세션 돌아보고 스킬 개선해줘\", \"개선 이력 보여줘\"; at orchestrate's Close; and each flow-improver or /loop round."
+description: "Review a transcript or finished program with 3 reviewers to update lessons and skills (\"스킬 개선\", /loop, Close)."
 ---
 
 # Reflect

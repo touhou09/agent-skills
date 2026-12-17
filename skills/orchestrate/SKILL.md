@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: "Use when this session is the top-level orchestrator over every Claude Code and Orca session (\"오케스트레이터로\", \"모든 세션 관리해줘\", \"이 세션도 편입해줘\"), or drives a project to done through several Orca workers — \"PM 겸 오케스트레이터로 끝까지\", 3+ tickets in parallel with their PRs landed, a progress dashboard (\"대시보드 갱신해줘\") — or takes over (\"resume\") another lead's program, or asks why a program's PRs are not moving."
+description: "Run the top-level orchestrator or lead multi-worker Orca programs for 3+ tickets (\"오케스트레이터\", \"resume\", dashboard)."
 ---
 
 # Orchestrate a program

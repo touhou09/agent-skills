@@ -1,6 +1,6 @@
 ---
 name: reap-resources
-description: "Use when the machine is slow or cluttered with what finished sessions and agents left behind — \"방치 리소스 정리해줘\", \"죽은 프로세스 정리\", \"메모리·CPU 누가 먹고 있어\", \"끝낸 orca 세션·worktree 정리해줘\", \"janitor\" — and for the resource steward's and janitor's rounds. Inventories first, reaps only listed targets, files go to the trash."
+description: "Inventory and safely trash idle Orca cards, worktrees, and orphan processes (\"방치 리소스 정리\", \"janitor\")."
 ---
 
 # Reap resources

@@ -98,7 +98,7 @@ python3 scripts/agy_skills.py link
 python3 scripts/agy_skills.py status
 ```
 
-링크는 체크아웃의 변경을 바로 따라간다. 이 체크아웃을 가리키는 링크만 지우려면 `python3 scripts/agy_skills.py unlink`를 실행한다. `agy`에서 `/skills`는 읽어 들인 스킬을 보여 주고, `/skills reload`는 실행 중인 세션에 변경을 반영한다. CLI에서는 `~/.gemini/skills/`의 스킬이 같은 이름의 워크스페이스 스킬이나 `~/.gemini/config/` 스킬보다 우선한다. Antigravity App은 이 폴더를 읽지 않는다([커스터마이즈 탐색](https://antigravity.google/docs/customization-discovery/)).
+링크는 체크아웃의 변경을 바로 따라간다. 이 체크아웃을 가리키는 링크만 지우려면 `python3 scripts/agy_skills.py unlink`를 실행한다. 특정 스킬을 빼려면 `--exclude <skill>`(반복·쉼표 구분)을 넘기거나 `~/.config/agent-skills/agy-exclude.txt`에 한 줄에 하나씩 적어 둔다(`#` 주석 무시, `--exclude-file <path>`로 덮어쓰기). 이후 `link`를 다시 실행해도 제외한 스킬은 링크하지 않는다. `agy`에서 `/skills`는 읽어 들인 스킬을 보여 주고, `/skills reload`는 실행 중인 세션에 변경을 반영한다. CLI에서는 `~/.gemini/skills/`의 스킬이 같은 이름의 워크스페이스 스킬이나 `~/.gemini/config/` 스킬보다 우선한다. Antigravity App은 이 폴더를 읽지 않는다([커스터마이즈 탐색](https://antigravity.google/docs/customization-discovery/)).
 
 세션 하나나 실행 하나의 모델은 `--model <id>`로 고른다. 계정에서 쓸 수 있는 ID는 `agy models`가 보여 준다([모델](https://antigravity.google/docs/models/)). 헤드리스 모드(`agy -p`)에서는 모르는 모델 ID를 주면 다른 모델로 바꾸지 않고 실패한다([헤드리스 모드](https://antigravity.google/docs/cli/headless/)).
 

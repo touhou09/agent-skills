@@ -1,6 +1,6 @@
 ---
 name: skills-config
-description: "Use when the user wants a value in ~/.claude/agent-skills.json changed, or a permissions.allow rule added to or removed from their user settings.json — \"agent-skills 설정 바꿔줘\", \"prs.after_hours 켜줘\", \"allow 규칙 추가해줘\". Emits a script the user runs; never edits those files. autoMode rules start in tune-automode."
+description: "Emit a script to edit ~/.claude/agent-skills.json or permissions.allow (\"설정 바꿔줘\"). Not autoMode (tune-automode)."
 ---
 
 # skills-config

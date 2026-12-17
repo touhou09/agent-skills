@@ -98,7 +98,7 @@ python3 scripts/agy_skills.py link
 python3 scripts/agy_skills.py status
 ```
 
-The links follow this checkout as it changes. To remove only the links created for this checkout, run `python3 scripts/agy_skills.py unlink`. In `agy`, `/skills` shows the loaded skills, and `/skills reload` picks up changes in a running session. In the CLI, a skill in `~/.gemini/skills/` wins over a workspace or `~/.gemini/config/` skill with the same name. The Antigravity App does not read this folder ([customization discovery](https://antigravity.google/docs/customization-discovery/)).
+The links follow this checkout as it changes. To remove only the links created for this checkout, run `python3 scripts/agy_skills.py unlink`. Pass `--exclude <skill>` (repeatable or comma-separated) to skip specific skills, or list them one per line in `~/.config/agent-skills/agy-exclude.txt` (`#` comments ignored; override with `--exclude-file <path>`) so later `link` runs do not re-link them. In `agy`, `/skills` shows the loaded skills, and `/skills reload` picks up changes in a running session. In the CLI, a skill in `~/.gemini/skills/` wins over a workspace or `~/.gemini/config/` skill with the same name. The Antigravity App does not read this folder ([customization discovery](https://antigravity.google/docs/customization-discovery/)).
 
 Choose a model for one session or run with `--model <id>`. `agy models` lists the IDs your account can use ([models](https://antigravity.google/docs/models/)). In headless mode (`agy -p`), an unknown model ID makes the run fail; it does not fall back to another model ([headless mode](https://antigravity.google/docs/cli/headless/)).
 

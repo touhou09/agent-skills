@@ -19,6 +19,7 @@ class AgySkillsTests(unittest.TestCase):
         self.root = pathlib.Path(self.temp.name)
         self.source = self.root / "checkout" / "skills"
         self.target = self.root / "home" / ".gemini" / "skills"
+        self.config_dir = self.root / "config"
         self.source.mkdir(parents=True)
         for name in ("alpha", "beta"):
             folder = self.source / name
@@ -30,7 +31,10 @@ class AgySkillsTests(unittest.TestCase):
         (self.source / "not-a-skill").mkdir()
         (self.source / "README.md").write_text("not a skill\n", encoding="utf-8")
 
-    def run_helper(self, action, *options):
+    def run_helper(self, action, *options, env=None):
+        run_env = {**os.environ, "AGENT_SKILLS_CONFIG_DIR": str(self.config_dir)}
+        if env:
+            run_env.update(env)
         return subprocess.run(
             [
                 sys.executable,
@@ -44,11 +48,12 @@ class AgySkillsTests(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
+            env=run_env,
         )
 
     def test_default_target_is_the_antigravity_cli_user_skill_folder(self):
         home = self.root / "home"
-        env = {**os.environ, "HOME": str(home)}
+        env = {**os.environ, "HOME": str(home), "AGENT_SKILLS_CONFIG_DIR": str(self.config_dir)}
 
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "link", "--source", str(self.source)],
@@ -169,6 +174,61 @@ class AgySkillsTests(unittest.TestCase):
         self.assertFalse((self.target / "alpha").is_symlink())
         self.assertFalse((self.target / "beta").is_symlink())
         self.assertEqual(marker.read_text(encoding="utf-8"), "user\n")
+
+    def test_exclude_flag_skips_skills_on_link_status_and_unlink(self):
+        gamma = self.source / "gamma"
+        gamma.mkdir()
+        (gamma / "SKILL.md").write_text("---\ndescription: Third.\n---\n", encoding="utf-8")
+        # A colliding folder on an excluded skill must not abort linking the rest.
+        self.target.mkdir(parents=True)
+        (self.target / "alpha").mkdir()
+
+        linked = self.run_helper("link", "--exclude", "alpha", "--exclude", "beta,")
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        self.assertIn("excluded alpha", linked.stdout)
+        self.assertIn("excluded beta", linked.stdout)
+        self.assertIn("linked gamma", linked.stdout)
+        self.assertFalse((self.target / "alpha").is_symlink())
+        self.assertFalse((self.target / "beta").exists())
+        self.assertTrue((self.target / "gamma").is_symlink())
+
+        checked = self.run_helper("status", "--exclude", "alpha,beta")
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertIn("excluded alpha", checked.stdout)
+        self.assertIn("excluded beta", checked.stdout)
+        self.assertIn("linked gamma", checked.stdout)
+
+        # Excluding an already-linked skill during unlink must keep it and not treat it as stale.
+        unlinked = self.run_helper("unlink", "--exclude", "gamma")
+        self.assertEqual(unlinked.returncode, 0, unlinked.stderr)
+        self.assertIn("excluded gamma", unlinked.stdout)
+        self.assertTrue((self.target / "gamma").is_symlink())
+
+    def test_default_and_explicit_exclude_files(self):
+        self.config_dir.mkdir(parents=True)
+        (self.config_dir / "agy-exclude.txt").write_text(
+            "# comment\n\nalpha # inline comment\n",
+            encoding="utf-8",
+        )
+
+        linked = self.run_helper("link")
+        self.assertEqual(linked.returncode, 0, linked.stderr)
+        self.assertIn("excluded alpha", linked.stdout)
+        self.assertFalse((self.target / "alpha").exists())
+        self.assertTrue((self.target / "beta").is_symlink())
+
+        # Explicit --exclude-file overrides the default file.
+        override = self.root / "override.txt"
+        override.write_text("beta\n", encoding="utf-8")
+        second = self.run_helper("link", "--exclude-file", str(override))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertTrue((self.target / "alpha").is_symlink())
+        self.assertIn("excluded beta", second.stdout)
+        # Existing symlink on a newly excluded skill is left alone.
+        self.assertTrue((self.target / "beta").is_symlink())
+
+        missing = self.run_helper("link", "--exclude-file", str(self.root / "missing.txt"))
+        self.assertNotEqual(missing.returncode, 0)
 
 
 if __name__ == "__main__":

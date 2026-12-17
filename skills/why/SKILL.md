@@ -1,6 +1,6 @@
 ---
 name: why
-description: "Use before deleting, inverting or loosening code whose reason is not in a comment, test or the brief, and when a regression needs the change that introduced it. Find why code is the way it is or why something was decided. Use for \"왜 이렇게 됐어\", \"이 결정 배경이 뭐야\", \"이유가 뭐야\", \"why did we do X\". What code does is how."
+description: "Explain why code or a decision exists before removing code or tracing regressions (\"결정 배경\", \"이유\"). Not behavior (how)."
 ---
 
 # Why
