@@ -232,6 +232,26 @@ class RuntimeAlerts(unittest.TestCase):
             self.assertFalse(any(i["type"] == "delivery_stalled" for i in app.tick()["items"]))
 
     @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
+    def test_ticket_card_relationships_and_progress(self):
+        assets = pathlib.Path(__file__).parents[1] / "assets/dashboard"
+        script = """
+const document = {addEventListener() {}};
+const esc = s => String(s ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const tag = esc, link = (url, label) => url ? url + label : label;
+""" + (assets / "fleet.js").read_text() + """
+const t = {id: "ABC-2", title: "<test>", state: "started", level: "task", parent: "ABC-1",
+  children: ["ABC-3"], depends_on: ["ABC-4"], related: ["<bad>"], progress: {done: 1, total: 2},
+  step_done: 1, step_total: 3, labels: ["Bug"]};
+process.stdout.write(ticketCard(t, {"ABC-1":"obsidian://open"}, ["started", "completed"]));
+"""
+        run = subprocess.run(["node"], input=script, text=True, capture_output=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        for value in ("작업", "Bug", "1/2", "1/3", "진행 중", "선행", "ABC-3", "ABC-4", "&lt;bad&gt;",
+                      "obsidian://open", "data-kb-move", 'draggable="true"'):
+            self.assertIn(value, run.stdout)
+        self.assertNotIn("<bad>", run.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "Node is required for the UI rendering check")
     def test_alert_card_escapes_details_and_names_the_session(self):
         source = (pathlib.Path(__file__).parents[1] / "assets/dashboard/fleet.js").read_text()
         alert = {"type": "agent_error", "key": "runtime:test", "title": "<error>", "detail": "<script>bad</script>",
