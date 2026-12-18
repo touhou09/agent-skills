@@ -228,3 +228,60 @@ brief: 주기 보고(`orch brief render --periodic`)에만, `tokens.json`에 경
 2. **실사용**: `skills/orchestrate/scripts/token_usage.py`(증분 캐시, 귀속, 경고)와 `usage` 하위 명령, `orch-dash` Tokens 페이지(`dash.py`, `fleet.js`, `flow.py`의 저장소 지도, 데모 데이터), brief 경고 한 줄(`board.token_line`), `test_token_usage.py`(합성 transcript fixture만, 실제 경로·이름 없음).
 
 실제 스킬 축약은 두 PR 모두에 넣지 않는다. 개선 후보는 PR 본문에 적는다.
+
+## 6. P0 프로젝트 단위 사용량 원장 (수동 계측)
+
+`skills/orchestrate/scripts/p0_measure.py`는 지정한 로컬 체크아웃의 메타데이터를 SQLite에 증분 수집하고 JSON으로 집계한다. Python 3.9 이상의 표준 라이브러리만 사용한다. 기존 `skill_tokens.py usage`, `orch wait`, `orch inbox`, 대시보드, 훅과 자동화의 실행 경로에서 호출하지 않는다. 모델 호출, 네트워크 요청, 원본 로그 및 오케스트레이션 상태 변경도 없다.
+
+### 실행
+
+아래 명령은 현재 체크아웃 하나를 대상으로 한다. 필요에 따라 `--project`를 반복해 서로 다른 체크아웃을 명시적으로 추가하고, 실제 로그 위치에 해당하는 소스만 선택한다. 로컬 프로필마다 경로가 다를 수 있다.
+
+```bash
+python3 skills/orchestrate/scripts/p0_measure.py collect \
+  --db ~/.local/state/agent-skills/p0-example/ledger.db \
+  --project "$PWD" \
+  --claude-projects "${CLAUDE_PROJECTS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}" \
+  --codex-state ~/.codex/state_5.sqlite \
+  --orca-db ~/.orca/orchestration.db \
+  --agy-db ~/.gemini/antigravity-cli/conversation_summaries.db \
+  --gemini-projects ~/.gemini/projects.json
+
+python3 skills/orchestrate/scripts/p0_measure.py report \
+  --db ~/.local/state/agent-skills/p0-example/ledger.db
+```
+
+- 대상 경로는 정확한 체크아웃의 절대 경로 집합으로 제한한다. 다른 worktree나 하위 디렉터리를 자동으로 포함하지 않는다. 하나의 세션이 여러 지정 checkout을 방문하면 Claude의 행별 cwd와 Codex의 명시적 turn context cwd를 해당 응답의 프로젝트 근거로 사용한다. 범위 내 checkout 간 이동을 범위 밖 기록으로 분류하지 않는다. 여러 checkout을 방문한 Codex 세션에서 턴의 프로젝트 근거를 확인할 수 없으면 프로젝트 귀속은 미확인이다. 원장은 최초 수집 때의 대상 경로 집합에 묶인다. 범위를 바꾸려면 별도 원장을 사용한다.
+- 저장 위치는 체크아웃 밖의 전용 디렉터리로 지정한다. 디렉터리 소유자 전용 접근(`0700`), DB 및 SQLite 보조 파일 소유자 전용 접근(`0600`)을 요구한다. 세션·턴·응답·작업·dispatch ID와 경로는 원장별 무작위 키의 HMAC-SHA-256 값으로만 저장한다. 보고서와 원장도 로컬에 보관한다.
+- JSONL 수집은 기본 128개 파일과 128 MiB 읽기 예산으로 제한한다. `--max-files`, `--max-bytes`로 조정한다. `--max-rows`(기본 1,000)는 각 SQLite 인덱스 조회의 범위를 제한한다. 조회에 한도가 걸리면 더 큰 한도로 다시 실행해야 전체 인덱스를 포함한다. 소스별 상태와 `collection`에서 부분 수집 여부를 확인할 수 있다.
+- 완성된 줄의 관측값과 byte cursor를 같은 트랜잭션으로 커밋한다. 불완전한 마지막 줄은 다음 실행에서 읽는다. 파일 교체, 숫자 접미사가 붙은 로그 회전, 크기 감소 및 일반적인 잘림 후 재기록을 감지한다. 동일 inode의 이전 바이트 중 양끝 지문에 포함되지 않은 부분만 수정된 경우에는 `--replay`로 재수집할 수 있다. 전체 재생을 원하면 한 번의 실행으로 읽을 수 있는 예산을 지정한다. `--replay`를 반복하면 정렬된 앞 파일부터 다시 시작하며, 이후 일반 `collect`로 증분 수집을 이어갈 수 있다. 응답·이벤트의 안정된 네이티브 ID가 이전 집계를 중복 가산하지 않도록 한다. 압축된 로그는 읽지 않는다. 한 줄이 읽기 예산을 넘으면 예산을 늘려야 진행되며, 16 MiB를 넘는 완성된 JSONL 레코드는 건너뛴 것으로 기록한다. 원본 SQLite는 `mode=ro`로 열므로 데이터에 쓰지 않으며 WAL DB의 읽기 측 공유 메모리 조정은 SQLite에 맡긴다.
+
+### 출처와 계수 기준
+
+| 출처 | 수집하는 근거와 한계 |
+| --- | --- |
+| Claude Code | 정확한 `cwd`의 assistant `message.id`별 사용량. `requestRef`와 `api-request.id`의 일치로 호출 출처를 연결한다. 명시된 부모 UUID 연결을 따라 확인할 수 있는 턴 출처를 기록한다. API 경로는 해당 세션의 일관된 `api-request-route` 관측값이며 응답별 청구 경로 증명은 아니다. 세션에 범위 밖 `cwd`가 섞인 경우 세션 단위 경로 및 비용 귀속은 보류한다. |
+| Codex (Astra 포함) | `threads.cwd`로 선택하고 `token_usage_record.payload.response_id`의 개별 `usage`만 계수한다. 모델은 응답의 값 또는 동일한 턴 ID의 `turn_context.model`을 사용한다. 클라이언트와 provider는 명시된 세션 메타데이터에서 얻고, 없으면 thread 인덱스의 관측 시점 값을 출처와 함께 표시한다. UI `token_count`, thread·turn 누적 사용량은 집계에서 제외한다. |
+| Orca | 선택한 네이티브 worktree의 dispatch, 명시적 `retry_of`·follow-up, dispatch 출처가 기록된 메시지, 실제 남아 있는 delivery와 ack를 각각 고유 ID로 계수한다. 기록된 시간으로 확인 가능한 전달·ack·dispatch 경과 시간을 산출한다. 터미널 리소스의 정확한 provider session ID와 체크아웃이 일치하면 세션과 dispatch의 연관을 관측한다. 재사용·복수 소유 기록은 모호한 것으로 처리하며 이 연관만으로 개별 응답의 시도나 wake의 인과를 확정하지 않는다. |
+| 훅·CLI·자동화 | 명시적인 턴 출처(`scheduled`, `task_notification` 등), hook 결과 메타데이터, 단일 `orch`/`orca orchestration` 명령을 요청한 구조화된 shell tool 호출 등 관측 가능한 근거를 기록한다. 명령의 인자·결과·hook 출력·프롬프트는 저장하지 않고, 명령 요청 자체를 실행 성공으로 간주하지 않는다. 임의 셸 스크립트, 구조화된 출처를 남기지 않은 호출 및 자동화의 실제 작업 완료 여부는 미확인이다. |
+| Antigravity CLI | 정확한 workspace URI의 conversation 및 step 수, 읽을 수 있는 해당 대화 DB의 `gen_metadata` 행 수를 확인한다. 불투명한 generation 행은 모델 응답 수나 토큰으로 환산할 근거가 없다. |
+| Gemini CLI | 명시한 프로젝트 매핑에 해당 체크아웃이 있는지와 매핑된 디렉터리의 chat 파일 수를 확인한다. 대화 본문은 읽지 않으며 사용량·실제 모델 호출 수는 미확인이다. 매핑이 없으면 파일 수도 `null`이다. |
+
+응답·턴·wake·메시지·delivery·ack·retry·hook·CLI 요청은 별개의 관측 단위다. 하나의 알림으로 여러 응답이 발생하거나 어떤 wake도 발생하지 않을 수 있다. `events.wake`는 명시적인 wake 성격의 턴 시작에 해당하며 턴 시작 수와 합쳐서 사용하지 않는다. API 오류 역시 provider 재시도 횟수를 뜻하지 않는다. 시간대가 없는 시각은 경과 시간 계산에 사용하지 않는다. 세션이 복제되며 동일한 네이티브 응답 또는 이벤트 ID가 다시 나오면 한 번만 계수하고, 세션이나 턴 메타데이터가 충돌한 귀속은 미확인으로 둔다. 인덱스의 세션 ID 또는 시작 경로와 다른 `session_meta`가 발견된 Codex 세션은 보수적으로 제외한다. 범위 밖 `cwd` 행과 혼합 세션, 보고서에서 제외한 응답 관측값도 확인된 제외 건수로 표시한다. 수집하지 않은 경로나 오래된 로그 삭제, 알 수 없는 기록 형식의 호출은 계수할 수 없다.
+
+`usage`는 client, provider, model, effort 및 input 의미별로 분리한다. Claude 입력은 cache read와 write를 제외한 값이고 Codex 입력은 cached input을 포함한다. Cache write의 5분·1시간 값과 Codex reasoning output은 각각 해당 원천 값의 부분집합이다. 필드의 `known_sum`은 알려진 값의 소계이며 전체가 확인된 경우에만 `total`을 제공한다. `known`과 `unknown`은 응답 수다. 충돌하는 관측값은 해당 필드를 미확인으로 남긴다. 사용자 지정·불투명 모델 이름과 확인되지 않은 provider도 `null`을 사용한다. `availability`의 소스 상태는 각 소스 경로의 마지막 수집 기준이고, 응답 및 이벤트 집계는 원장에 누적된 고유 관측값이다. 출처별 전체 모델 호출 수·청구액은 별도 확인 근거가 없어 `null`이다. Claude의 `cost-state`는 세션당 최신의 누적 클라이언트 추정치(유틸리티 모델 호출 포함)로 별도 집계한다. 복제·재개 세션이 이전 누적 추정값을 이어받았다면 세션별 추정 합계가 겹칠 수 있으므로 모델별 비용이나 청구액으로 배분하지 않는다. 비교 가능한 단위와 provider 청구 근거가 마련되기 전에는 비용 또는 할당량 절감률을 산출하지 않는다.
+
+### 완료 단위 비교
+
+오케스트레이션 task의 완료나 세션 경로만으로 실제 작업 단계 또는 승인된 작업 단위의 경계를 정할 수 없다. 현장에서 확인한 구체적인 연관을 별도 로컬 JSONL 파일에 기록하고 `collect --manifest <파일>`로 가져올 수 있다. 다음은 합성 메타데이터 예시다. 실제 파일에는 확인한 ID만 쓰고 프롬프트, 사양 본문, 도구 출력 및 개인식별 정보를 넣지 않는다.
+
+```jsonl
+{"kind":"unit","project":"/home/example/checkouts/app","unit_id":"unit-1","completed":true,"cohort_id":"cohort-1","revision":"revision-1","patch_id":"patch-1","expected_responses":{"coordination":1,"implementation":1,"review":1,"repair":0}}
+{"kind":"link","project":"/home/example/checkouts/app","family":"claude","session_id":"session-1","response_id":"message-1","unit_id":"unit-1","phase":"coordination","dispatch_id":"dispatch-1"}
+{"kind":"link","project":"/home/example/checkouts/app","family":"codex","session_id":"session-2","turn_id":"turn-2","unit_id":"unit-1","phase":"implementation"}
+{"kind":"link","project":"/home/example/checkouts/app","family":"claude","session_id":"session-3","response_id":"message-3","unit_id":"unit-1","phase":"review"}
+```
+
+- `response_id`는 Claude message ID 또는 Codex response ID다. `turn_id`는 확인한 Claude turn prompt ID(명시적 턴 출처가 있고 turn prompt ID가 없으면 prompt ID) 또는 Codex turn ID다. 세션 전체가 하나의 단계에 속한다는 사실을 별도로 확인한 경우에만 두 ID를 생략하고 `dedicated_session: true`를 기록한다. 범위 밖 기록이 확인된 혼합 세션에는 전체 세션 연결을 적용하지 않는다. `dispatch_id` 및 `attempt_id`는 확인한 네이티브 dispatch/시도 식별자가 있을 때만 제시한다. 세션·턴·응답 ID나 단계가 불명확하면 귀속하지 않는다.
+- `completed`는 승인 기준을 충족해 완료된 단위에만 `true`로 기록한다. `cohort_id`는 동일한 수용 기준·작업 유형·위험 및 비교 정책을 쓰는 단위에 대해 운영자가 부여하며 `revision`, `patch_id`는 검증한 변경에 대응하게 한다. 각 단계의 `expected_responses`는 독립적으로 확인한 응답 수이고, 실제 단계가 없다는 근거가 있을 때만 0을 사용한다.
+- `unit_id`는 원장 전체의 고유 작업 단위 식별자다. 한 단위의 여러 단계가 서로 다른 opt-in 체크아웃에서 수행되면 각 link에 해당 응답의 실제 `project`를 기록하고 동일한 `unit_id`를 사용한다. 중복 link가 같은 단위와 단계에 합의하면 응답 하나로 계수한다. 서로 다른 단위나 단계에 걸리면 어느 쪽에도 더하지 않고 모호한 응답으로 보고한다. 완료 단위에 대해 모든 단계의 예상 수와 관측 수가 일치하고 필수 토큰 및 식별 정보가 확인된 때에만 `comparable_cohorts`에 포함한다. 필수 집계 필드(`comparison_required_tokens`)는 Claude의 input/output/cache read/cache write와 Codex의 input/output/cached input이다. Codex cache write는 별도로 관측한 경우만 집계하며 생략된 값을 0으로 채우거나 청구 의미를 단정하지 않는다. 서로 다른 provider·client·model의 사용량 의미별 표를 유지한다. 원장은 관측 사실을 추가하는 방식이므로 상충하는 확인 기록의 경우 원본을 검증하고 별도 원장으로 다시 수집해야 한다.
