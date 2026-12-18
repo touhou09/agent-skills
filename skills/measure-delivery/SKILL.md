@@ -1,6 +1,7 @@
 ---
 name: measure-delivery
 description: Use when asked how a project or autonomous run actually went — "성과 측정", follow-up/derived ticket growth after the initial design, whether the backlog is converging, accepted changes, rework, escaped defects, or token cost per merged PR — and at the Close of an `orchestrate` program.
+disable-model-invocation: true
 ---
 
 # Measure delivery
