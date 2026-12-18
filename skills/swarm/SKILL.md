@@ -1,6 +1,7 @@
 ---
 name: swarm
 description: "Fan out parallel workers on one question and return one report: coverage sweeps, races, gauntlets. Use for /swarm, \"병렬로 훑어줘\", \"나눠서 동시에 확인해줘\". Landing several tickets is orchestrate; merging candidates into one artifact is arena."
+disable-model-invocation: true
 ---
 
 # Swarm
