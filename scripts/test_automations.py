@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import contextlib, io, json, pathlib, subprocess, sys, tempfile, unittest
+import contextlib, io, json, pathlib, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -48,11 +48,10 @@ class FakeOrca:
 
 
 class Base(unittest.TestCase):
-    def orca(self, autos, main=True, configured=False):
+    def orca(self, autos, main=True):
         fake = FakeOrca(autos)
         for p in (mock.patch.object(au, "sh", fake), mock.patch.object(au.shutil, "which", return_value="/x/orca"),
-                  mock.patch.object(au, "main_checkout", return_value=main),
-                  mock.patch.object(au.Watch, "configured", return_value=configured)):
+                  mock.patch.object(au, "main_checkout", return_value=main)):
             p.start()
             self.addCleanup(p.stop)
         return fake
@@ -213,82 +212,6 @@ class Janitor(Base):
         self.assertEqual(fake.edits(), [])
 
 
-class Preview(unittest.TestCase):
-    p = au.PreviewWatch()
-
-    def patch(self, loaded, spec, tailscale=True, main=True, owned=None, rc=0):
-        self.install, self.uninstall = mock.Mock(return_value=rc), mock.Mock(return_value=rc)
-        for p in (mock.patch.object(au, "launchd_loaded", return_value=loaded),
-                  mock.patch.object(au, "plist_spec", return_value=spec),
-                  mock.patch.object(au, "tailscale_ready", return_value=tailscale),
-                  mock.patch.object(au, "main_checkout", return_value=main),
-                  mock.patch.object(au.sys, "platform", "darwin"),
-                  mock.patch.object(au.pw, "cmd_install", self.install),
-                  mock.patch.object(au.pw, "cmd_uninstall", self.uninstall),
-                  mock.patch.object(au.pw, "load_state", return_value={"owned": owned or {}})):
-            p.start()
-            self.addCleanup(p.stop)
-
-    def current(self):
-        return au.pw.spec(au.pw.config()["interval"])
-
-    def test_status(self):
-        self.patch(False, None)
-        self.assertEqual(self.p.status()[0], "absent")
-        self.patch(True, self.current())
-        self.assertEqual(self.p.status()[0], "on")
-        self.patch(True, {"ProgramArguments": ["python3", "/elsewhere/preview_watch.py", "run"]})
-        self.assertIn("/elsewhere/preview_watch.py", self.p.status()[1])
-
-    def test_enable_refuses_without_tailscale(self):
-        self.patch(False, None, tailscale=False)
-        code, msg = self.p.enable(False)
-        self.assertEqual(code, 1)
-        self.assertIn("tailscale", msg)
-        self.install.assert_not_called()
-
-    def test_enable_when_on_changes_nothing(self):
-        self.patch(True, self.current())
-        self.assertEqual(self.p.enable(False), (0, "이미 켜져 있음"))
-        self.install.assert_not_called()
-
-    def test_enable_installs_from_main_only(self):
-        self.patch(False, None, main=False)
-        self.assertEqual(self.p.enable(False)[0], 1)
-        self.install.assert_not_called()
-        self.patch(False, None)
-        self.assertEqual(self.p.enable(False)[0], 0)
-        self.install.assert_called_once()
-
-    def test_disable(self):
-        self.patch(False, None)
-        self.assertEqual(self.p.disable(), (0, "이미 꺼져 있음"))
-        self.uninstall.assert_not_called()
-        self.patch(True, self.current())
-        self.assertEqual(self.p.disable()[0], 0)
-        self.uninstall.assert_called_once()
-
-    def test_failed_uninstall_says_so_and_retries(self):
-        self.patch(True, self.current(), rc=1)
-        code, msg = self.p.disable()
-        self.assertEqual(code, 1)
-        self.assertNotIn("닫았다", msg)
-        self.patch(False, None, owned={"4590": "http://127.0.0.1:4590"})
-        self.assertEqual(self.p.disable()[0], 0)
-        self.uninstall.assert_called_once()
-
-    def test_failed_install_says_so(self):
-        self.patch(False, None, rc=1)
-        self.assertEqual(self.p.enable(False), (1, "실패 (위 출력)"))
-
-    def test_other_os_only_explains(self):
-        self.patch(False, None)
-        with mock.patch.object(au.sys, "platform", "linux"):
-            self.assertEqual(self.p.status()[0], "unsupported")
-            self.assertEqual(self.p.enable(False)[0], 1)
-        self.install.assert_not_called()
-
-
 class Pressure(unittest.TestCase):
     p = au.PressureWatch()
 
@@ -370,83 +293,28 @@ class Pressure(unittest.TestCase):
             self.assertFalse(au.pressure.disabled())
 
 
-class Share(unittest.TestCase):
-    s = au.ShareServer()
-
-    def patch(self, loaded, spec, main=True, rc=0):
-        self.install, self.uninstall = mock.Mock(return_value=rc), mock.Mock(return_value=rc)
-        for p in (mock.patch.object(au.ss, "loaded", return_value=loaded),
-                  mock.patch.object(au.ss, "plist_spec", return_value=spec),
-                  mock.patch.object(au, "main_checkout", return_value=main),
-                  mock.patch.object(au.sys, "platform", "darwin"),
-                  mock.patch.object(au.ss, "cmd_install", self.install),
-                  mock.patch.object(au.ss, "cmd_uninstall", self.uninstall)):
-            p.start()
-            self.addCleanup(p.stop)
-
-    def test_default_off(self):
-        self.assertFalse(self.s.default)
-
-    def test_status(self):
-        self.patch(False, None)
-        self.assertEqual(self.s.status()[0], "absent")
-        self.patch(True, au.ss.spec())
-        self.assertEqual(self.s.status()[0], "on")
-        self.patch(False, au.ss.spec())
-        self.assertEqual(self.s.status()[0], "off")
-        self.patch(True, {"ProgramArguments": ["python3", "-m", "http.server"]})
-        self.assertIn("다름", self.s.status()[1])
-
-    def test_enable(self):
-        self.patch(True, au.ss.spec())
-        self.assertEqual(self.s.enable(False), (0, "이미 켜져 있음"))
-        self.patch(False, None, main=False)
-        self.assertEqual(self.s.enable(False)[0], 1)
-        self.install.assert_not_called()
-        self.patch(True, {"Label": "old"})
-        self.assertEqual(self.s.enable(False), (0, "켬"))
-        self.install.assert_called_once()
-
-    def test_disable(self):
-        self.patch(False, None)
-        self.assertEqual(self.s.disable(), (0, "이미 꺼져 있음"))
-        self.patch(True, au.ss.spec())
-        self.assertEqual(self.s.disable(), (0, "끔"))
-        self.uninstall.assert_called_once()
-
-
 class Apply(Base):
     def setUp(self):
-        for p in (mock.patch.object(au.PressureWatch, "status", return_value=("on", "")),
-                  mock.patch.object(au.ShareServer, "status", return_value=("absent", "")),
-                  mock.patch.object(au.ShareServer, "enable")):
-            self.share_enable = p.start()
-            self.addCleanup(p.stop)
-
-    def tearDown(self):
-        self.share_enable.assert_not_called()
+        p = mock.patch.object(au.PressureWatch, "status", return_value=("on", ""))
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_turns_on_only_default_on_never_set_up(self):
         fake = self.orca([])
-        with mock.patch.object(au.PreviewWatch, "status", return_value=("absent", "")), \
-                mock.patch.object(au.PreviewWatch, "enable") as pv, \
-                mock.patch.object(au.PressureWatch, "status", return_value=("absent", "")), \
+        with mock.patch.object(au.PressureWatch, "status", return_value=("absent", "")), \
                 mock.patch.object(au.PressureWatch, "enable", return_value=(0, "켬")) as pr:
             self.assertEqual(au.cmd_apply(False), 0)
-        pv.assert_not_called()
         pr.assert_called_once()
         self.assertEqual(["--load" in c for c in fake.schedules()], [False, True])
 
     def test_leaves_a_disabled_janitor_off(self):
         fake = self.orca([janitor(enabled=False), load_job(enabled=False)])
-        with mock.patch.object(au.PreviewWatch, "status", return_value=("on", "")):
-            self.assertEqual(au.cmd_apply(False), 0)
+        self.assertEqual(au.cmd_apply(False), 0)
         self.assertEqual(fake.edits() + fake.schedules(), [])
 
     def test_leaves_a_disabled_pressure_watch_off(self):
         self.orca([janitor(), load_job()])
-        with mock.patch.object(au.PreviewWatch, "status", return_value=("on", "")), \
-                mock.patch.object(au.pressure, "loaded", return_value=False), \
+        with mock.patch.object(au.pressure, "loaded", return_value=False), \
                 mock.patch.object(au.pressure, "plist_spec", return_value=None), \
                 mock.patch.object(au.pressure, "disabled", return_value=True), \
                 mock.patch.object(au.sys, "platform", "darwin"), \
@@ -457,61 +325,33 @@ class Apply(Base):
 
     def test_unknown_janitor_fails(self):
         self.orca(None)
-        with mock.patch.object(au.PreviewWatch, "status", return_value=("absent", "")):
-            self.assertEqual(au.cmd_apply(False), 1)
-
-
-class Watch(Base):
-    w = next(a for a in au.AUTOMATIONS if a.name == "watch-prs")
-
-    def watch(self, enabled=True):
-        return {"id": "W1", "name": "agent-skills watch-prs", "enabled": enabled, "rrule": "*/30 * * * *"}
-
-    def test_status(self):
-        self.orca([])
-        self.assertEqual(self.w.status()[0], "unconfigured")
-        self.orca([], configured=True)
-        self.assertEqual(self.w.status()[0], "absent")
-        self.orca([self.watch()])
-        self.assertEqual(self.w.status()[0], "on")
-        self.orca([self.watch(enabled=False)])
-        self.assertEqual(self.w.status()[0], "off")
-
-    def test_enable_needs_the_config_key(self):
-        fake = self.orca([])
-        code, msg = self.w.enable(False)
-        self.assertEqual(code, 1)
-        self.assertIn('"prs"', msg)
-        self.assertEqual([c for c in fake.calls if "schedule" in c], [])
-
-    def test_enable_creates_through_the_skill_schedule(self):
-        fake = self.orca([], configured=True)
-        self.assertEqual(self.w.enable(False)[0], 0)
-        (call,) = [c for c in fake.calls if "schedule" in c]
-        self.assertEqual(pathlib.Path(call[1]).name, "prs.py")
-        self.assertEqual(call[-2:], ["schedule", "--write"])
-        fake = self.orca([], main=False, configured=True)
-        self.assertIn("worktree", self.w.enable(False)[1])
-
-    def test_enable_turns_a_disabled_one_on_and_disable_keeps_it(self):
-        fake = self.orca([self.watch(enabled=False)])
-        self.assertEqual(self.w.enable(False), (0, "켬"))
-        self.assertIn("--enabled", fake.edits()[0])
-        fake = self.orca([self.watch()])
-        self.assertEqual(self.w.disable()[0], 0)
-        self.assertIn("--disabled", fake.edits()[0])
-
-    def test_apply_passes_an_unconfigured_one_by(self):
-        fake = self.orca([janitor(), load_job()])
-        with mock.patch.object(au.PressureWatch, "status", return_value=("on", "")):
-            self.assertEqual(au.cmd_apply(False), 0)
-        self.assertEqual([c for c in fake.calls if "schedule" in c], [])
+        self.assertEqual(au.cmd_apply(False), 1)
 
 
 class Cli(Base):
     def test_unknown_name(self):
         self.assertEqual(au.main(["enable", "nope"]), 2)
 
+    def test_removed_automations_are_gone_and_their_old_keys_break_nothing(self):
+        # A user who turned watch-prs, watch-mentions, preview-watch or share-server on before keeps their keys.
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        cfg = d / "agent-skills.json"
+        cfg.write_text(json.dumps({"prs": {"orgs": ["acme"]}, "mentions": {"channels": ["C0FAKE"]},
+                                   "share-server": {"root": "~/share"}, "reap": {"hours": 6}}))
+        self.orca([janitor(), load_job()])
+        with mock.patch.object(au.reap, "CONFIG", cfg), \
+                mock.patch.object(au.PressureWatch, "status", return_value=("on", "")):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(au.main(["status", "--json"]), 0)
+            rows = json.loads(out.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(au.cmd_apply(False), 0)
+        self.assertEqual([r["name"] for r in rows], ["janitor", "janitor-load", "pressure-watch"])
+        self.assertEqual({r["state"] for r in rows}, {"on"})
+        with contextlib.redirect_stderr(io.StringIO()):
+            for gone in ("watch-prs", "watch-mentions", "preview-watch", "share-server"):
+                self.assertEqual(au.main(["enable", gone]), 2)
 
 if __name__ == "__main__":
     unittest.main()

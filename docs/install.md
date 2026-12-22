@@ -24,7 +24,7 @@ The outputs shown come from a run in a throwaway environment (temporary `HOME`, 
 | Optional | Orca | The multi-session skills (`orchestrate`, `dispatch-card`, `handoff-ticket`) and the scheduled rounds |
 | Optional | Linear or Jira | Tracker skills. Linear unless `tracker.adapter` says otherwise |
 | Optional | Obsidian or a Markdown folder | Notes skills. Off until `notes.adapter` is set |
-| Optional | tailscale, caddy | `preview-watch` and `share-server`, both off by default |
+| Optional | tailscale | `preview-watch`, off by default |
 
 ## Path A: marketplace only
 
@@ -54,11 +54,11 @@ claude plugin install agent-skills@jeongjaesoon --config language=English --conf
 1 userConfig option not yet set — run /plugin configure agent-skills@jeongjaesoon in Claude Code, or pass --config KEY=VALUE.
 ```
 
-The last line only says one value was left blank. Start a new session: plugins load at session start. Each new session offers to run `setup-pc` until you accept or decline. Say yes for path B; declining stops the offer for that profile.
+The last line only says one value was left blank. Start a new session: plugins load at session start. For path B, ask that session to run `setup-pc`.
 
 ## Path B: full setup from a session
 
-1. Do path A, then start a new session and accept the `setup-pc` offer (or ask "set up agent-skills on a new PC").
+1. Do path A, then start a new session and ask "set up agent-skills on a new PC" to run `setup-pc`.
 2. If `gh` is not logged in, run `! gh auth login`. The agent does not log in for you.
 3. The agent clones the checkout and your personal repo, runs a dry run and shows a diff per file. Nothing is written yet. Read the diff.
 4. Paste the one line it gives you: `! python3 -I <checkout>/scripts/setup.py --settings-only … --apply <hash>`. The hash covers the whole plan, so if anything changed since the diff, it refuses and you dry run again. It prints a rollback line per file.
@@ -127,6 +127,20 @@ In a session, `/agent-skills:brief` should answer with a status report. Bare `/b
 - **Marketplace copy:** `claude plugin marketplace update jeongjaesoon`, then `claude plugin update agent-skills@jeongjaesoon`, then `/reload-plugins` in running sessions.
 - **Checkout:** the sync job fast-forwards it every 15 minutes, so the skills stay current on their own. New recommended settings come from `python3 <checkout>/scripts/setup.py --update` (a dry run) and the `--apply` line it prints, or ask a session to "update agent-skills". If you keep a personal repo, `git -C ~/.config/agent-skills/personal pull --ff-only` first; nothing else pulls it.
 
+### Leftovers from older versions
+
+Older versions could turn on the Orca automations `agent-skills watch-prs` and `agent-skills watch-mentions` and the LaunchAgent `io.github.jeongjaesoon.share-server`. Their scripts are gone now, and `skills-sync setup disable` no longer accepts `watch-prs`, `watch-mentions` or `share-server`. If you turned any of them on, remove it once by hand: the first two lines remove each automation by its id, the next two unload the LaunchAgent and delete its plist (use your own label if you set `share-server.label`).
+
+```bash
+orca automations list --json   # ids of "agent-skills watch-prs" and "agent-skills watch-mentions"
+orca automations remove <id>
+launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.share-server
+rm ~/Library/LaunchAgents/io.github.jeongjaesoon.share-server.plist
+cd <checkout> && find ~/.gemini/skills -maxdepth 1 -type l -lname "$(pwd -P)/skills/*" -delete
+```
+
+The last line is for those who linked the skills for Antigravity CLI (agy). It deletes only the links in `~/.gemini/skills` that point into this checkout, including the broken ones left by removed skills. If the checkout is not updated yet and still has `scripts/agy_skills.py`, `python3 <checkout>/scripts/agy_skills.py unlink` does the same.
+
 ## Safety rails
 
 Where a human approves (HITL, human in the loop) and where the agent goes ahead while you watch (HOTL, human on the loop), by default, and how to change it.
@@ -140,8 +154,6 @@ Where a human approves (HITL, human in the loop) and where the agent goes ahead 
 | Irreversible acts (destructive migrations, force-pushing a shared branch, production deploys, sending things outside) | HITL: the agent stops and asks | Cannot be changed |
 | `orchestrate` merge policy | HOTL: `autonomous`; workers merge through `orch land`, when an autoMode rule allows merging in that repo (otherwise they ask) | With `human-gate`, workers stop at READY and you release the gate |
 | A merge by `deliver-ticket` on a single card | HOTL: a ready PR is merged without asking, when an autoMode rule allows that merge (otherwise it asks) | Put a hold on it or say you will look first, and it asks before merging. It also asks on exceptions such as a check that keeps flaking or an irreversible migration |
-| `watch-prs` `ownergate` (approving bot PRs) | Off. Add it to `prs.kinds` with gate entries in `prs.ownergate` and it is HITL: you approve with a `!` line | Outside production, and when an autoMode allow rule covers it, the round runs it (HOTL) |
-| `watch-prs` `ready_to_merge` | Off | Add it to `prs.kinds` and your PRs in `merge_repos` that pass every gate are merged (HOTL) |
 | Filling secrets with `secure-fill` | HITL: Touch ID every time | Set an allowlist entry to `"approval": "none"` and it fills without Touch ID (an item created with `-T ""` still gets the Keychain prompt) |
 | `janitor`, `pressure-watch` | HOTL: finished resources agents left behind are cleaned up on a schedule | `<checkout>/bin/skills-sync setup disable <name>` |
 
@@ -164,7 +176,7 @@ A full setup (path B or C) also needs:
 |---|---|
 | `env.CLAUDE_CODE_PLUGIN_DIRS` and the other recommended settings in `settings.json` | Run the rollback line `--apply` printed (`cp settings.json.bak-setup-<time> settings.json`), or delete the keys you do not want. Restart running sessions |
 | The sync job (macOS) | `launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.agent-skills-sync`, then delete `~/Library/LaunchAgents/io.github.jeongjaesoon.agent-skills-sync.plist` |
-| The automations | `<checkout>/bin/skills-sync setup disable <name>` for each; for a LaunchAgent one it also unloads the agent. `<checkout>/bin/reap-hard uninstall` and `<checkout>/bin/orch-dash uninstall-agent` if you installed those by hand |
+| The automations | `<checkout>/bin/skills-sync setup disable <name>` for each; for a LaunchAgent one it also unloads the agent. `<checkout>/bin/reap-hard uninstall` and `<checkout>/bin/orch-dash uninstall-agent` if you installed those by hand, and `<checkout>/bin/preview-watch uninstall` if you turned it on. For what an older version turned on, see [Leftovers from older versions](#leftovers-from-older-versions) |
 | State | Delete `~/.local/state/agent-skills/` |
 
 Two things are left behind: the Orca automation registrations, which `disable` turns off but does not delete, and `~/.claude/agent-skills.json`, which no step deletes; delete it yourself if you want it gone.

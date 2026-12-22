@@ -11,21 +11,18 @@ Running any of these again changes nothing that is already as asked. `disable` k
 but off, so `apply` leaves it off. Turning one on writes paths to this checkout into the job, so it refuses a
 worktree (it goes away under the job); --here allows it for a LaunchAgent test, never for the shared janitor job.
 """
-import json, os, pathlib, plistlib, shutil, subprocess, sys
+import json, os, pathlib, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 REAP = REPO / "skills" / "reap-resources" / "scripts" / "reap.py"
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REAP.parent))
-import preview_watch as pw  # noqa: E402
 import pressure  # noqa: E402
 import reap  # noqa: E402
-import share_server as ss  # noqa: E402
 
 ORCA = os.environ.get("SKILLS_SETUP_ORCA", "orca")
 JANITOR_NAME = reap.JANITOR_NAME
-CONFIG = pathlib.Path(os.environ.get("AGENT_SKILLS_CONFIG", "~/.claude/agent-skills.json")).expanduser()
 
 
 def sh(cmd):
@@ -189,69 +186,6 @@ class JanitorLoad(Janitor):
         return OrcaJob.disable(self)
 
 
-# ---------------------------------------------------------------- preview-watch (LaunchAgent)
-
-def launchd_loaded():
-    return sh(["launchctl", "print", pw.agent_target()]).returncode == 0
-
-
-def plist_spec():
-    try:
-        return plistlib.loads(pw.PLIST.read_bytes())
-    except (OSError, ValueError, plistlib.InvalidFileException):
-        return None
-
-
-def tailscale_ready():
-    cli = pw.tailscale_cli(pw.config())
-    return bool(cli) and os.access(cli, os.X_OK)
-
-
-class PreviewWatch:
-    name = "preview-watch"
-    default = False
-    what = ("loopback 에서 뜬 웹페이지를 tailnet HTTPS 로 자동 공개하고 내려가면 닫는 LaunchAgent(모델 없음). "
-            "tailscale 을 쓸 때만 켠다")
-
-    def status(self):
-        if sys.platform != "darwin":
-            return "unsupported", "macOS LaunchAgent 전용"
-        spec, loaded = plist_spec(), launchd_loaded()
-        if spec is None and not loaded:
-            return "absent", "등록 안 됨"
-        if not loaded:
-            return "off", f"{pw.PLIST} 는 있으나 로드 안 됨 (enable 로 다시 로드)"
-        detail = f"{pw.config()['interval']}초마다"
-        if main_checkout() and spec != pw.spec(pw.config()["interval"]):
-            script = next((a for a in (spec or {}).get("ProgramArguments", []) if a.endswith(".py")), "?")
-            detail += f" · 등록된 내용이 이 체크아웃과 다름: {script} (enable 로 다시 씀)"
-        return "on", detail
-
-    def enable(self, here):
-        if sys.platform != "darwin":
-            return 1, "macOS LaunchAgent 전용이다. 다른 OS 는 cron 에서 `bin/preview-watch run` 을 주기 실행한다"
-        if not tailscale_ready():
-            return 1, ("tailscale CLI 를 찾지 못해 켜지 않는다. tailscale 을 설치하고 로그인하거나, "
-                       "~/.claude/agent-skills.json 의 \"preview-watch\".\"tailscale\" 에 CLI 경로를 적는다")
-        if launchd_loaded() and plist_spec() == pw.spec(pw.config()["interval"]):
-            return 0, "이미 켜져 있음"
-        refusal = worktree_refusal(here)
-        if refusal:
-            return 1, refusal
-        code = pw.cmd_install(here_ok=here)
-        return code, "실패 (위 출력)" if code else "켬"
-
-    def disable(self):
-        if sys.platform != "darwin":
-            return 0, "macOS LaunchAgent 전용(이 OS 에는 등록된 것이 없다)"
-        # Entries left open by a failed uninstall keep this going until they are closed.
-        if plist_spec() is None and not launchd_loaded() and not pw.load_state()["owned"]:
-            return 0, "이미 꺼져 있음"
-        code = pw.cmd_uninstall()
-        return code, ("job 은 내렸으나 serve 항목을 다 닫지 못함. disable 을 다시 돌린다" if code
-                      else "끔 (watcher 가 연 serve 항목도 닫았다)")
-
-
 # ---------------------------------------------------------------- pressure-watch (LaunchAgent)
 
 class PressureWatch:
@@ -295,98 +229,8 @@ class PressureWatch:
         return pressure.cmd_uninstall(), "끔 (표지를 남겨 apply 가 다시 켜지 않는다)"
 
 
-# ---------------------------------------------------------------- share-server (LaunchAgent)
-
-class ShareServer:
-    name = "share-server"
-    default = False
-    what = ("공유 폴더를 127.0.0.1 에서 Caddy 로 읽기 전용 서빙하는 LaunchAgent(docs/share-server.md). md 렌더·썸네일. "
-            "tailnet 공개는 하지 않는다. 공유 폴더를 tailscale serve 로 열어 쓸 때만 켠다")
-
-    def status(self):
-        if sys.platform != "darwin":
-            return "unsupported", "macOS LaunchAgent 전용"
-        spec, loaded = ss.plist_spec(), ss.loaded()
-        if spec is None and not loaded:
-            return "absent", "등록 안 됨"
-        if not loaded:
-            return "off", f"{ss.plist_path()} 는 있으나 로드 안 됨 (enable 로 다시 로드)"
-        cfg = ss.config()
-        detail = f"{cfg['root']} → http://{ss.HOST}:{cfg['port']}/"
-        if main_checkout() and spec != ss.spec():
-            script = next((a for a in (spec or {}).get("ProgramArguments", []) if a.endswith(".py")), "?")
-            detail += f" · 등록된 내용이 이 체크아웃과 다름: {script} (enable 로 다시 씀)"
-        return "on", detail
-
-    def enable(self, here):
-        if sys.platform != "darwin":
-            return 1, "macOS LaunchAgent 전용이다. 다른 OS 는 서비스 관리자로 `share_server.py serve` 를 띄운다"
-        if ss.loaded() and ss.plist_spec() == ss.spec():
-            return 0, "이미 켜져 있음"
-        refusal = worktree_refusal(here)
-        if refusal:
-            return 1, refusal
-        code = ss.cmd_install(here)
-        return code, "실패 (위 출력)" if code else "켬"
-
-    def disable(self):
-        if sys.platform != "darwin":
-            return 0, "macOS LaunchAgent 전용(이 OS 에는 등록된 것이 없다)"
-        if ss.plist_spec() is None and not ss.loaded():
-            return 0, "이미 꺼져 있음"
-        return ss.cmd_uninstall(), "끔"
-
-
-# ---------------------------------------------------------------- watch-prs, watch-mentions (Orca automation)
-
-class Watch(OrcaJob):
-    """A watch skill's Orca automation (`<skill>/scripts/<key>.py schedule --write`). It needs the skill's key in
-    agent-skills.json, so a PC without the personal config reports `unconfigured` and `apply` passes it by."""
-
-    def __init__(self, name, what):
-        self.name, self.job_name, self.key = name, f"agent-skills {name}", name.removeprefix("watch-")
-        self.script = REPO / "skills" / name / "scripts" / f"{self.key}.py"
-        self.what = f"{what}. agent-skills.json 의 \"{self.key}\" 키가 있을 때만 켠다"
-
-    def configured(self):
-        try:
-            return bool(json.loads(CONFIG.read_text()).get(self.key))
-        except (OSError, ValueError, AttributeError):
-            return False
-
-    def status(self):
-        a, err = self.find()
-        if a is None:
-            return "unknown", err
-        if a:
-            return ("on" if a.get("enabled") else "off"), f"{a.get('rrule')}"
-        if not self.configured():
-            return "unconfigured", f"agent-skills.json 에 \"{self.key}\" 키가 없음"
-        return "absent", "등록 안 됨"
-
-    def enable(self, here):
-        a, err = self.find()
-        if a is None:
-            return 1, err
-        if a:
-            if a.get("enabled"):
-                return 0, "이미 켜져 있음"
-            p = sh([ORCA, "automations", "edit", "--id", a["id"], "--enabled", "--json"])
-            return (1, f"orca automations edit 실패: {(p.stderr or p.stdout).strip()[:200]}") if p.returncode else (0, "켬")
-        if not self.configured():
-            return 1, f"agent-skills.json 에 \"{self.key}\" 키가 없어 켜지 않는다({self.name} 스킬의 설정 절)"
-        refusal = worktree_refusal()
-        if refusal:
-            return 1, refusal
-        p = sh([sys.executable, str(self.script), "schedule", "--write"])
-        return p.returncode, (p.stdout + p.stderr).strip()[-300:]
-
-
-AUTOMATIONS = (Janitor(), JanitorLoad(), PreviewWatch(), PressureWatch(), ShareServer(),
-               Watch("watch-prs", "나를 지명한 리뷰 요청과 내 PR 의 리뷰 대기를 오케스트레이터나 리드에게 모아 보내는 Orca automation"),
-               Watch("watch-mentions", "공개 채널의 멘션·참여 스레드 답글을 오케스트레이터나 리드에게 모아 보내는 Orca automation"))
-LABEL = {"on": "켜짐", "off": "꺼짐", "absent": "꺼짐(미설정)", "unknown": "확인 불가", "unsupported": "미지원",
-         "unconfigured": "꺼짐(설정 키 없음)"}
+AUTOMATIONS = (Janitor(), JanitorLoad(), PressureWatch())
+LABEL = {"on": "켜짐", "off": "꺼짐", "absent": "꺼짐(미설정)", "unknown": "확인 불가", "unsupported": "미지원"}
 
 
 def rows():

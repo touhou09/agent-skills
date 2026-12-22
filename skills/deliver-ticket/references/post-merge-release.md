@@ -1,9 +1,8 @@
 # Post-merge release to dev
 
 A merged PR is not done in a repo that ships: the change has to run in the dev environment, behave
-as intended there, and leave clean logs. This file is the procedure, for a session finishing its
-own ticket and for a release worker that `watch-prs` started for merges it found (kind
-`unreleased`).
+as intended there, and leave clean logs. This file is the procedure for a session finishing its
+own ticket.
 
 Production is never part of it. A production step runs only on the owner's instruction typed into
 the session that holds it, and this procedure ends at dev.
@@ -11,20 +10,18 @@ the session that holds it, and this procedure ends at dev.
 ## The declaration
 
 Each repo that ships declares its dev path in the `prs` config (`~/.claude/agent-skills.json` →
-`prs.deploy["<owner/repo>"]`); the values are private and never written into a skill.
+`prs.deploy["<owner/repo>"]`); the values are private and never written into a skill. No skill
+documents the `prs` section any more, so `skills-config` sets them only as one whole object: `set`
+`prs.deploy` with every repo's entry (it replaces the map) and list `prs.deploy` in `allow_unknown`. A
+key path through a repo, such as `prs.deploy.acme/app.revision_cmd`, is refused because of the `/`.
 
 | Field | Meaning |
 |---|---|
 | `dev_release` | How main reaches dev: `auto-sync`, or the workflow/command and the rules around it (batching, approval boundary) |
-| `revision_cmd` | A shell command that prints the commit or ref dev runs now. The model-free precheck runs it, so it must finish within 60 s without a login prompt |
+| `revision_cmd` | A shell command that prints the commit or ref dev runs now. It must finish within 60 s without a login prompt |
 | `logs` | Where dev logs are read and how to bound them to a time window |
 | `verify` | The repo's `verify-*` skill, or the smoke check that exercises the changed paths |
 | `ticket` | Optional: how the tracker is updated for this repo |
-| `orca_repo` | Optional: the Orca repo selector for the release worker (default `name:<repo name>`) |
-| `lookback_days` | How far back merges count (default 2) |
-
-A worker started by `watch-prs` gets these values in its brief, with the PR list, each merge
-commit, and whether dev already contains it.
 
 ## Steps
 

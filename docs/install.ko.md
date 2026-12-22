@@ -24,7 +24,7 @@
 | 선택 | Orca | 여러 세션을 다루는 스킬(`orchestrate`, `dispatch-card`, `handoff-ticket`)과 정기 회차 |
 | 선택 | Linear 또는 Jira | 트래커 스킬. `tracker.adapter`가 없으면 Linear |
 | 선택 | Obsidian 또는 Markdown 폴더 | 노트 스킬. `notes.adapter`를 정하기 전에는 꺼져 있다 |
-| 선택 | tailscale, caddy | `preview-watch`, `share-server`. 둘 다 기본 꺼짐 |
+| 선택 | tailscale | `preview-watch`. 기본 꺼짐 |
 
 ## A. 마켓플레이스만
 
@@ -54,11 +54,11 @@ claude plugin install agent-skills@jeongjaesoon --config language=Korean --confi
 1 userConfig option not yet set — run /plugin configure agent-skills@jeongjaesoon in Claude Code, or pass --config KEY=VALUE.
 ```
 
-마지막 줄은 값 하나를 비워 뒀다는 뜻일 뿐이다. 플러그인은 세션이 시작될 때 로드되므로 새 세션을 연다. 새 세션마다 받아들이거나 거절할 때까지 `setup-pc`를 제안한다. B로 갈 거면 받아들인다. 거절하면 그 프로필에서는 더 제안하지 않는다.
+마지막 줄은 값 하나를 비워 뒀다는 뜻일 뿐이다. 플러그인은 세션이 시작될 때 로드되므로 새 세션을 연다. B로 갈 거면 그 세션에 `setup-pc`를 부탁한다.
 
 ## B. 세션에서 전체 설정
 
-1. A를 한 뒤 새 세션을 열고 `setup-pc` 제안을 받아들인다("새 PC 세팅해줘"라고 해도 된다).
+1. A를 한 뒤 새 세션을 열고 "새 PC 세팅해줘"로 `setup-pc`를 부른다.
 2. `gh`가 로그인돼 있지 않으면 `! gh auth login`. 에이전트가 대신 로그인하지 않는다.
 3. 에이전트가 체크아웃과 개인 설정 저장소를 clone하고 dry run으로 파일별 diff를 보인다. 아직 아무것도 쓰지 않았다. diff를 읽는다.
 4. 에이전트가 건넨 한 줄 `! python3 -I <체크아웃>/scripts/setup.py --settings-only … --apply <해시>`를 붙여 넣는다. 해시는 계획 전체의 해시라서 diff 뒤에 무엇이 바뀌었으면 거절하고, 그때는 dry run을 다시 한다. 끝에 파일마다 되돌리는 줄을 출력한다.
@@ -127,6 +127,20 @@ Session-only plugins (--plugin-dir / --plugin-url):
 - **마켓플레이스 사본:** `claude plugin marketplace update jeongjaesoon`, `claude plugin update agent-skills@jeongjaesoon`, 그다음 떠 있는 세션에서 `/reload-plugins`.
 - **체크아웃:** 동기화 작업이 15분마다 fast-forward하므로 스킬은 저절로 최신이 된다. 새 권장 설정은 `python3 <체크아웃>/scripts/setup.py --update`(dry run)가 출력한 `--apply` 줄로 넣거나, 세션에 "agent-skills 업데이트해줘"라고 한다. 개인 설정 저장소가 있으면 먼저 `git -C ~/.config/agent-skills/personal pull --ff-only`. 이 폴더를 pull하는 작업은 따로 없다.
 
+### 옛 버전이 켠 것 정리
+
+옛 버전은 Orca automation `agent-skills watch-prs`, `agent-skills watch-mentions`와 LaunchAgent `io.github.jeongjaesoon.share-server`를 켤 수 있었다. 이제 이들이 돌리던 스크립트는 없고, `skills-sync setup disable`도 `watch-prs`, `watch-mentions`, `share-server`를 더는 받지 않는다. 켜 둔 것이 있으면 손으로 한 번 지운다. 처음 두 줄은 automation을 id로 하나씩 지우고, 다음 두 줄은 LaunchAgent를 내리고 plist를 지운다(`share-server.label`을 바꿨으면 그 라벨을 쓴다).
+
+```bash
+orca automations list --json   # "agent-skills watch-prs", "agent-skills watch-mentions"의 id를 찾는다
+orca automations remove <id>
+launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.share-server
+rm ~/Library/LaunchAgents/io.github.jeongjaesoon.share-server.plist
+cd <체크아웃> && find ~/.gemini/skills -maxdepth 1 -type l -lname "$(pwd -P)/skills/*" -delete
+```
+
+마지막 줄은 Antigravity CLI(agy)용으로 스킬을 링크해 둔 사람을 위한 것이다. `~/.gemini/skills`에서 이 체크아웃을 가리키는 링크만 지우고, 지운 스킬이 남긴 끊긴 링크도 함께 지운다. 아직 업데이트 전이라 체크아웃에 `scripts/agy_skills.py`가 있으면 `python3 <체크아웃>/scripts/agy_skills.py unlink`가 같은 일을 한다.
+
 ## 안전 장치
 
 지점마다 기본이 사람이 승인하는 HITL(Human-in-the-loop)인지, 에이전트가 진행하고 사람은 지켜보는 HOTL(Human-on-the-loop)인지와, 바꾸는 법이다.
@@ -140,8 +154,6 @@ Session-only plugins (--plugin-dir / --plugin-url):
 | 되돌릴 수 없는 행동(파괴적 migration, 공유 브랜치 force push, 프로덕션 배포, 바깥으로 보내기) | HITL: 멈추고 묻는다 | 없음 |
 | `orchestrate` 머지 정책 | HOTL: `autonomous`, 워커가 `orch land`로 머지(그 저장소의 머지를 허용하는 autoMode 규칙이 있을 때. 없으면 묻는다) | `human-gate`면 워커는 READY에서 멈추고 사람이 게이트를 푼다 |
 | `deliver-ticket` 혼자 도는 카드의 머지 | HOTL: 준비된 PR을 묻지 않고 머지(그 머지를 허용하는 autoMode 규칙이 있을 때. 없으면 묻는다) | hold를 걸거나 직접 보겠다고 하면 머지 전에 묻는다. 계속 flaky한 체크, 되돌릴 수 없는 migration 같은 예외에서도 묻는다 |
-| `watch-prs` `ownergate`(봇 PR 승인) | 꺼짐. `prs.kinds`에 넣고 `prs.ownergate`에 게이트 항목을 적으면 HITL: 사람이 `!` 줄로 승인한다 | 프로덕션이 아니고 autoMode allow 규칙이 허용하면 정기 실행이 처리한다(HOTL) |
-| `watch-prs` `ready_to_merge` | 꺼짐 | `prs.kinds`에 더하면 `merge_repos`의 내 PR 중 게이트를 모두 통과한 것을 머지한다(HOTL) |
 | `secure-fill` 비밀값 입력 | HITL: 매번 Touch ID 승인 | 허용 목록 항목을 `"approval": "none"`으로 두면 Touch ID 없이 채운다(`-T ""`로 만든 항목이면 Keychain 확인은 남는다) |
 | `janitor`, `pressure-watch` | HOTL: 에이전트가 남긴 끝난 리소스를 정기적으로 정리한다 | `<체크아웃>/bin/skills-sync setup disable <이름>` |
 
@@ -164,7 +176,7 @@ claude plugin marketplace remove jeongjaesoon
 |---|---|
 | `settings.json`의 `env.CLAUDE_CODE_PLUGIN_DIRS`와 다른 권장 설정 | `--apply`가 출력한 되돌리기 줄(`cp settings.json.bak-setup-<시각> settings.json`)을 치거나 원하지 않는 키를 지운다. 떠 있는 세션은 재시작한다 |
 | 동기화 작업(macOS) | `launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.agent-skills-sync` 뒤 `~/Library/LaunchAgents/io.github.jeongjaesoon.agent-skills-sync.plist` 삭제 |
-| 자동화 | 하나씩 `<체크아웃>/bin/skills-sync setup disable <이름>`. LaunchAgent인 것은 그 agent도 내린다. 손으로 설치한 `bin/reap-hard`와 대시보드 agent는 `<체크아웃>/bin/reap-hard uninstall`, `<체크아웃>/bin/orch-dash uninstall-agent` |
+| 자동화 | 하나씩 `<체크아웃>/bin/skills-sync setup disable <이름>`. LaunchAgent인 것은 그 agent도 내린다. 손으로 설치한 `bin/reap-hard`와 대시보드 agent는 `<체크아웃>/bin/reap-hard uninstall`, `<체크아웃>/bin/orch-dash uninstall-agent`. 켜 둔 preview-watch는 `<체크아웃>/bin/preview-watch uninstall`. 옛 버전이 켠 것은 [옛 버전이 켠 것 정리](#옛-버전이-켠-것-정리) |
 | 상태 파일 | `~/.local/state/agent-skills/` 삭제 |
 
 남는 것이 둘 있다. Orca automation 등록은 `disable`이 끄기만 하고 지우지 않는다. `~/.claude/agent-skills.json`은 어떤 단계도 지우지 않으니 필요하면 직접 지운다.

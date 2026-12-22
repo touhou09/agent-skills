@@ -30,7 +30,9 @@ class Base(unittest.TestCase):
             (d / "settings.json").write_text(json.dumps(
                 {"env": {"X": "1"}, "permissions": {"allow": ["Bash(npm test:*)"]}}, indent=4))
         self.skills_json = self.claude / "agent-skills.json"
-        self.skills_json.write_text(json.dumps({"prs": {"orgs": ["acme"]}, "reap": {"user_folders": []}}))
+        # "mentions" belongs to a section no skill documents any more: a key the user set before must survive an apply.
+        self.skills_json.write_text(json.dumps({"mentions": {"channels": ["C0FAKE"]}, "reap-hard": {"interval": 900},
+                                                "reap": {"user_folders": []}}))
         self.env = {**os.environ, "HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.profile)}
         self.env.pop("AGENT_SKILLS_CONFIG", None)
         self.spec = self.home / "spec.json"
@@ -59,13 +61,13 @@ class Base(unittest.TestCase):
 
 
 class AgentSkillsKeysTest(Base):
-    SPEC = {"agent_skills": {"set": {"prs.assign_reviewers": True, "prs.after_hours": "schedule-certain-only"}}}
+    SPEC = {"agent_skills": {"set": {"reap-hard.idle_minutes": 45, "reap-hard.workspaces": "~/work"}}}
 
     def test_emit_writes_nothing_and_prints_diff_and_run_line(self):
         before = self.snapshot()
         r, out = self.emit(self.SPEC)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('+    "assign_reviewers": true', r.stdout)
+        self.assertIn('+    "idle_minutes": 45', r.stdout)
         self.assertRegex(r.stdout, r"! echo .* \| shasum -a 256 -c - && python3 ")
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(oct(out.stat().st_mode & 0o777), "0o600")
@@ -79,8 +81,8 @@ class AgentSkillsKeysTest(Base):
         r = self.run_copy(moved, "--apply", digest, cwd=moved.parent)
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(self.skills_json.read_text())
-        self.assertEqual(data["prs"], {"orgs": ["acme"], "assign_reviewers": True,
-                                       "after_hours": "schedule-certain-only"})
+        self.assertEqual(data["reap-hard"], {"interval": 900, "idle_minutes": 45, "workspaces": "~/work"})
+        self.assertEqual(data["mentions"], {"channels": ["C0FAKE"]})
         self.assertEqual(data["reap"], {"user_folders": []})
         self.assertIn("rollback: cp", r.stdout)
         self.assertEqual(len(list(self.claude.glob("agent-skills.json.bak-skills-config-*"))), 1)
@@ -96,18 +98,18 @@ class AgentSkillsKeysTest(Base):
         self.addCleanup(shallow.unlink)
         r = self.run_copy(shallow, "--apply", self.apply_line(r))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertTrue(json.loads(self.skills_json.read_text())["prs"]["assign_reviewers"])
+        self.assertEqual(json.loads(self.skills_json.read_text())["reap-hard"]["idle_minutes"], 45)
 
     def test_undocumented_key_refused_unless_listed(self):
-        r, _ = self.emit({"agent_skills": {"set": {"prs.assign_reviewer": True}}})
+        r, _ = self.emit({"agent_skills": {"set": {"reap-hard.idle_minute": 45}}})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("not a documented key", r.stderr)
-        r, _ = self.emit({"agent_skills": {"set": {"prs.assign_reviewer": True},
-                                           "allow_unknown": ["prs.assign_reviewer"]}})
+        r, _ = self.emit({"agent_skills": {"set": {"reap-hard.idle_minute": 45},
+                                           "allow_unknown": ["reap-hard.idle_minute"]}})
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_file_extension_is_not_a_documented_key(self):
-        for key in ("prs.py", "prs.json", "brief.md"):
+        for key in ("reap-hard.py", "reap-hard.json", "brief.md"):
             r, _ = self.emit({"agent_skills": {"set": {key: "x"}}})
             self.assertIn("not a documented key", r.stderr, key)
 
@@ -115,17 +117,12 @@ class AgentSkillsKeysTest(Base):
         r, _ = self.emit({"agent_skills": {"set": {"nosuch.key": 1}}})
         self.assertIn("no skill documents", r.stderr)
 
-    def test_enum_and_type_checked(self):
-        r, _ = self.emit({"agent_skills": {"set": {"prs.after_hours": "later"}}})
-        self.assertIn("is not one of", r.stderr)
-        r, _ = self.emit({"agent_skills": {"set": {"prs.assign_reviewers": "yes"}}})
-        self.assertIn("expected bool", r.stderr)
-        r, _ = self.emit({"agent_skills": {"set": {"prs.max_items": True}}})
+    def test_int_checked(self):
+        r, _ = self.emit({"agent_skills": {"set": {"reap-hard.interval": True}}})
         self.assertIn("expected int", r.stderr)
 
-    def test_free_form_map_and_nested_defaults(self):
-        r, _ = self.emit({"agent_skills": {"set": {"prs.reviewers.rev-a.slack": "U0FAKE1",
-                                                   "reap.pressure.swap_gb": [4, 8]}}})
+    def test_nested_defaults(self):
+        r, _ = self.emit({"agent_skills": {"set": {"reap.pressure.swap_gb": [4, 8]}}})
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_orchestrate_visual_evidence_local_is_a_documented_key(self):
@@ -135,18 +132,46 @@ class AgentSkillsKeysTest(Base):
         self.assertIn('"visual_evidence_local": [', r.stdout)
 
     def test_secret_value_and_key_refused(self):
-        r, _ = self.emit({"agent_skills": {"set": {"prs.channel": "xox" + "b-123-456"}}})
+        r, _ = self.emit({"agent_skills": {"set": {"reap-hard.workspaces": "xox" + "b-123-456"}}})
         self.assertIn("looks like a secret", r.stderr)
         r, _ = self.emit({"agent_skills": {"set": {"tracker.api_token": "x"}, "allow_unknown": ["tracker.api_token"]}})
         self.assertIn("secrets do not go", r.stderr)
 
     def test_unset_missing_refused_and_set_through_list_refused(self):
-        r, _ = self.emit({"agent_skills": {"unset": ["prs.cron"]}})
+        r, _ = self.emit({"agent_skills": {"unset": ["reap-hard.idle_minutes"]}})
         self.assertIn("already removed?", r.stderr)
-        self.skills_json.write_text(json.dumps({"prs": {"profiles": []}}))
-        r, _ = self.emit({"agent_skills": {"set": {"prs.profiles.after_hours": "send-now"}},
-                          })
+        self.skills_json.write_text(json.dumps({"preview-watch": {"ranges": []}}))
+        r, _ = self.emit({"agent_skills": {"set": {"preview-watch.ranges.from": 1}}})
         self.assertNotEqual(r.returncode, 0)
+
+
+class SectionRulesTest(unittest.TestCase):
+    """Enum, bool, int and free-form map rules, on a fake section: no section left in the repo has all of them."""
+
+    def setUp(self):
+        d = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        (d / "doc.md").write_text('`"after_hours": "send-now | schedule-certain-only"`, `channel`\n')
+        (d / "fake.py").write_text('DEFAULTS = {"assign_reviewers": False, "max_items": 5, "reviewers": {},'
+                                   ' "after_hours": "send-now"}\n')
+        p = mock.patch.dict(config_emit.SECTIONS, {"fake": ([str(d / "doc.md")], {"": str(d / "fake.py")})})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def check(self, **kv):
+        config_emit.check_keys({"set": {f"fake.{k}": v for k, v in kv.items()}})
+
+    def test_enum_and_type_checked(self):
+        with self.assertRaisesRegex(config_emit.Refused, "is not one of"):
+            self.check(after_hours="later")
+        with self.assertRaisesRegex(config_emit.Refused, "expected bool"):
+            self.check(assign_reviewers="yes")
+        with self.assertRaisesRegex(config_emit.Refused, "expected int"):
+            self.check(max_items=True)
+        self.check(after_hours="schedule-certain-only", assign_reviewers=True, max_items=3)
+
+    def test_free_form_map(self):
+        config_emit.check_keys({"set": {"fake.reviewers.rev-a.slack": "U0FAKE1"}})
 
 
 class PermissionsTest(Base):

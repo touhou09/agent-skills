@@ -23,8 +23,8 @@ then keep going.
 Pick the procedure by the shape of the work:
 
 - A large migration, an ambitious multi-part change, or work the user will review after stepping
-  away → run `figure-it-out` first. It designs the phases, the baseline harness and the decision
-  trail; each unit it produces still goes through §2–§6.
+  away → before the first edit, write the phases, a done condition that can fail and the baseline
+  check, and keep the decision trail with `show-me-your-work`; each unit still goes through §2–§6.
 - A one-way-door design decision (a public contract, a schema, a module boundary others will
   build on) → `architect`, which runs `arena` and publishes its plan page without waiting for
   answers.

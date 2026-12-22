@@ -399,7 +399,7 @@ def waits_on(p):
 
 def last_asks():
     """{(pr, reviewer): (action, at, channel, thread)} of the newest review request or reminder that went out, lower-cased
-    keys. Read from the send-log agent-skills.json → "brief" → "sendlog" names (watch-prs writes one); {} without the
+    keys. Read from the send-log agent-skills.json → "brief" → "sendlog" names (a reminder sender writes one); {} without the
     key or the file. A row written by hand has no action, and a `date` or `slack_ts` for its time: a request."""
     try:
         lines = pathlib.Path(json.loads(SKILLS_CONFIG.read_text())["brief"]["sendlog"]).expanduser().read_text().splitlines()

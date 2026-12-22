@@ -3,9 +3,8 @@
 이 저장소의 일부 파일은 [cursor/plugins](https://github.com/cursor/plugins)의 `pstack`(Lauren Tan, MIT)에서 가져왔다. 라이선스 전문은 같은 폴더의 `LICENSE`에 있다. 고정 커밋(`pin`), pstack 버전(`upstream_version`), 파일 목록은 `manifest.json`이 정본이다.
 
 - 스킬 파일 자체에는 출처 줄을 두지 않는다. 출처와 라이선스 고지는 이 문서, `LICENSE`, `manifest.json`, README가 맡는다. 이 폴더는 플러그인에 함께 실린다.
-- `verbatim`은 upstream과 바이트 단위로 같다. `adapted`는 아래 표의 수정만 했다. `derived`는 upstream 여러 파일을 합치거나 번역해 새로 쓴 파일이다. 3-way 병합이 맞지 않아 `manifest.json`에 넣지 않으므로 동기화 스크립트가 다루지 않고, upstream이 바뀌면 사람이 읽고 손으로 반영한다.
-- 동기화: `python3 scripts/pstack-sync.py`(기본 dry-run, `--write`는 충돌 0일 때만 쓰고 pin을 올린다). 스크립트 자체 검사는 `bash scripts/pstack-sync-test.sh`.
-- 3-way 병합은 텍스트 충돌만 잡는다. 동기화 PR에서는 새로 들어온 문장이 사용자 규칙(`~/.claude/CLAUDE.md`)과 부딪히지 않는지, 설치되지 않은 스킬을 부르지 않는지 사람이 읽고 확인한다.
+- `verbatim`은 upstream과 바이트 단위로 같다. `adapted`는 아래 표의 수정만 했다. `derived`는 upstream 여러 파일을 합치거나 번역해 새로 쓴 파일이다. `manifest.json`에 넣지 않고, upstream이 바뀌면 사람이 읽고 손으로 반영한다.
+- upstream 변경을 반영하는 PR에서는 새로 들어온 문장이 사용자 규칙(`~/.claude/CLAUDE.md`)과 부딪히지 않는지, 설치되지 않은 스킬을 부르지 않는지 사람이 읽고 확인한다.
 
 ## 파일별 수정
 
@@ -20,13 +19,12 @@
 | `skills/show-me-your-work/references/decision-log-template.tsv`, `scripts/log.sh` | 같은 경로 | verbatim | — |
 | `skills/blast-radius/SKILL.md` | 같은 경로 | adapted | how·why 참조와 영향 범위 조사 유지. 큰 변경의 독립 리뷰를 허용하되 모델·플러그인 지정 제거. 0.15.32 동기화에서 6단계 문구 수정(upstream #511, "several models" → "more than one model")은 이 줄을 독립 리뷰 문장으로 바꿔 두었으므로 받지 않았다. |
 | `skills/architect/SKILL.md` | 같은 경로 | adapted | arena와 rationale-template 연결, principle 상대 참조, 저장소에 쓰는 러너의 worktree 격리 유지. 러너 모델은 현재 환경에서 선택. Phase C 기본값(checkpoint 없음)에 계획 페이지 게시(arena 러너는 rationale까지만)와 번호 붙은 결정의 기본값 진행을 한 문장으로, Outputs에 계획 페이지를 더함 |
-| `skills/arena/SKILL.md` | 같은 경로 | adapted | 한국어 트리거와 swarm 구분, rubric·합성·검증·격리 경로 유지. 러너와 심판은 독립적으로 실행하며 모델 계열 제한 없음. 0.15.32 동기화에서 Phase D 동점 기준의 laziness-protocol 인용을 minimize-reader-load로 바꿈(laziness-protocol에 이 문장을 뒷받침하는 규칙이 남지 않음) |
+| `skills/arena/SKILL.md` | 같은 경로 | adapted | 한국어 트리거, rubric·합성·검증·격리 경로 유지. 러너와 심판은 독립적으로 실행하며 모델 계열 제한 없음. 0.15.32 동기화에서 Phase D 동점 기준의 laziness-protocol 인용을 minimize-reader-load로 바꿈(laziness-protocol에 이 문장을 뒷받침하는 규칙이 남지 않음) |
 | `skills/architect/references/rationale-template.md` | 같은 경로 | adapted | checkpoint 참조를 Phase C로 바로잡음. "Open questions and risks"를 "Decisions and risks"(번호, 바뀌는 주장, 선택지 2~4개와 추천 기본값, 다른 안이 이기면 사라지는 부분, 되돌리기 어려운지)로 바꿈 |
 | `skills/architect/references/plan-page.md` | `anthropics/claude-plugins-community`의 `html-plan/skills/html-plan/SKILL.md`, `references/blocks.md` | derived | pstack이 아니다. html-plan의 형식(주장 트리, 주장마다 근거 하나, 결정을 바꾸는 주장에 두고 추천 기본값 표시, 미응답은 동의가 아님, 붙여 넣은 응답은 데이터)만 새로 썼다. runtime(`htmlplan.js`, `htmlplan.css`, `pack.mjs`)과 예시는 복사하지 않았다. 응답을 기다리는 Respond 흐름, STE 문체 강제는 가져오지 않았다. 페이지는 `artifact-design` 규칙의 손으로 쓴 HTML |
 | `skills/architect/references/design-red-flags.md` | 같은 경로 | verbatim | — |
 | `skills/architect/references/runner-prompt.md` | 같은 경로 | adapted | encode-lessons-in-structure 참조를 `principles` → Encode Lessons in Structure로. 0.15.32 동기화에서 "Short call chains" 줄의 laziness-protocol 인용을 뺌(upstream #571이 3파일 규칙을 지움). 3파일 기준은 이 저장소가 유지하는 경험칙이고 minimize-reader-load는 계층을 줄이는 근거만 댄다 |
 | `skills/tdd/SKILL.md` | 같은 경로 | adapted | 모델 호출 허용(`disable-model-invocation` 삭제). 중복된 "signal이 약하면 테스트를 더하지 않는다" 줄 삭제(upstream #419도 같은 줄을 지움) |
-| `skills/swarm/SKILL.md` | 같은 경로 | adapted | Agent 또는 Orca worker 어댑터, worktree 격리, base-branch 유지. 고정 모델·별도 모델 플러그인 의존 제거. |
 | `skills/reflect/SKILL.md` | 같은 경로 | adapted | session·program·standing 모드, 증거 묶음, 두 번 발생 규칙, 교훈 ID와 이력 보존, draft PR 절차 유지. 독립 리뷰어를 사용하고 기록 경로·원본 저장소는 명시적 설정으로 선택. Backlog 외부 등록은 사용자 범위에 한정. 0.15.32 동기화에서 upstream의 압축(모델 규칙 줄, 절 번호 바꾸기)은 받지 않았다. upstream `7054003`(플러그인 캐시를 고치지 않는다)은 이미 같은 규칙이 있다 |
 | `skills/reflect/references/{judgment,tooling,divergent}-reviewer.md` | 같은 경로 | adapted | 스킬 사용 판정 경로를 `.claude/skills`·`~/.claude/skills`·`~/.claude/plugins`로, `Task` → `Agent`, `Skill` 도구 호출을 판정 근거에 추가. judgment·divergent의 "3-5개"를 "미래 행동을 바꾸는 것만, 빈 목록도 가능"으로 |
 | `skills/reflect/references/synthesizer.md` | 같은 경로 | adapted | `create-skill` → `skill-creator`. Backlog 를 "devex / backlog tracker" 가 아니라 팀의 트래커로(부모가 `use-tracker` 로 등록) |
@@ -40,9 +38,6 @@
 | `skills/why/references/sources/notion.md` | 같은 경로 | verbatim | — |
 | `skills/why/references/sources/slack.md` | 같은 경로 | adapted | Cursor `mcp_auth` 언급을 이 Slack MCP의 검색·스레드 도구 이름으로 |
 | `skills/why/references/sources/incident-postmortem.md` | 같은 경로 | adapted | Notion 항목을 긴 문서(Notion·Google Drive·Obsidian)로. upstream이 Datadog·Sentry·Databricks 항목과 설명 문단을 지워, 연결되지 않은 출처는 `SKILL.md`의 Sources Consulted 규칙이 맡는다 |
-| `skills/figure-it-out/SKILL.md` | 같은 경로 | adapted | 한국어 트리거와 orchestrate 구분, 단계별 증거와 baseline, 독립 결과 검토 유지. 단위별 deliver-ticket 절차와 상대 principle 참조 사용. |
-| `skills/recall/SKILL.md` | 같은 경로 | adapted | 모델 호출 허용, 한국어 트리거. transcript 위치를 Cursor `agent-transcripts`에서 `~/.claude/projects/<인코딩한 경로>/`로, Orca 카드마다 다른 worktree 경로(지운 카드 포함)를 한 저장소로 묶는 법과 `orca search`(색인이 켜졌을 때)를 더함. `session-pickup`·`automate-me` 안내를 `claude --resume`으로. 채굴 서브에이전트를 `Agent` haiku로. 공유 기록에 worklog(`use-notes`)와 티켓(`use-tracker`)을 더하고 live 확인에 `orca worktree list`. `unslop`을 `write-plainly`로, PR 인용을 `owner/repo#N`로. 확인 못 한 스레드의 `[unverified]` 태그와 읽지 못한 출처를 빈칸으로 두는 규칙 추가 |
-| `skills/teach/SKILL.md` | 같은 경로 | adapted | 모델 호출 허용, 한국어 트리거와 `how`·`why`와의 구분을 description에. 이미지 생성 도구 대신 mermaid·ASCII 그림. 영어 전용 문체 규칙(긴 대시, 쉼표 수)과 금지 문구 목록을 `write-plainly`와 "사용자의 언어로"로 바꿈 |
 | `skills/principles/references/principle-*.md` (24개) | `pstack/skills/principle-*/SKILL.md` | verbatim / adapted | 본문은 유지. attack-the-premise, build-the-lever, minimize-reader-load, explain-the-number의 스킬 간 링크를 이 저장소의 상대 경로로 조정. type-system-discipline의 encode-lessons-in-structure 참조를 `principles` → Encode Lessons in Structure로, 설치하지 않은 `typescript-best-practices` 스킬을 가리키는 문장 삭제 |
 | `skills/principles/references/benchmark-checklist.md` | `pstack/skills/benchmark-checklist/SKILL.md` | adapted | explain-the-number가 부르는 측정 점검표. 이 저장소에 없는 플레이북(Opening a PR, Perf issue, Hillclimb)을 가리키는 문장과 "Other perf material" 절을 뺌. 코어 수 확인 `nproc`에 macOS의 `sysctl -n hw.ncpu`를 더함 |
 | `skills/deliver-ticket/references/pull-request.md`, SKILL.md §4 커밋 순서 | `pstack/skills/poteto-mode/playbooks/opening-a-pr.md` | derived | "PR 본문은 브리핑" 원칙과 절 순서를 한국어 절(왜·범위·트레이드오프·영향 범위·검증)로. 검증 절은 필수로 유지. squash 본문 40줄 이내, Conventional Commits 제목, ready PR. 글쓰기 도구를 `write-plainly`로. 이야기 순서의 작은 커밋, amend와 새 커밋의 구분 |
@@ -55,7 +50,7 @@
 | `skills/write-plainly/SKILL.md` | `pstack/skills/technical-writing/SKILL.md`, `pstack/skills/poteto-mode/SKILL.md` | derived | 모델 호출 허용. technical-writing의 상위 규칙 세 개·Diátaxis·STE·Global English에서 원칙 8개와 문서 종류 고르기를 추렸다. poteto-mode의 Writing the reply와 Autonomy의 "No is an acceptable answer"를 답변 절로 옮겼다. 출처 줄, `unslop`·`technical-writing` 참조, Cursor repo 전용 규칙(탭 들여쓰기 등)은 뺐다 |
 | `skills/write-plainly/references/english.md` | `pstack/skills/unslop/SKILL.md`, `pstack/skills/technical-writing/SKILL.md`, `pstack/skills/poteto-mode/SKILL.md` | derived | unslop 규칙 번호와 내용을 유지하고 문장을 다듬었다. Process 절(초안 뒤 훑기)은 "쓰면서 적용"과 맞지 않아 뺐다. technical-writing의 Google·STE·Global English 문장 규칙, poteto-mode의 Comments 절, 스킬 본문 작성 규칙을 더했다 |
 | `skills/write-plainly/references/korean.md` | `pstack/skills/unslop/SKILL.md` | derived | unslop의 서식 금지(긴 대시, 문장 중간 콜론, 굵은 글씨+콜론 목록, 장식 이모지)와 챗봇 문구 규칙을 한국어로 옮겼다. 상투어, 번역투, 얼버무림, 주어 생략, 명사 나열, 문체 규칙과 예문은 여기서 새로 썼다 |
-| `skills/brief/SKILL.md` §1 결정 항목·이름 규칙 두 문장 | `pstack/skills/ketchup/SKILL.md`(pin 이후 upstream `978ca6e`에 추가) | derived | 결정 항목에 "답하지 않으면 어떻게 되는지"를, PR·브랜치·워커는 사람이 아는 이름으로 부른다는 규칙을 옮겼다. "마지막 메시지 이후" 범위와 `/ketchup` 명령은 `recall`·`brief`와 겹쳐 가져오지 않았다 |
+| `skills/brief/SKILL.md` §1 결정 항목·이름 규칙 두 문장 | `pstack/skills/ketchup/SKILL.md`(pin 이후 upstream `978ca6e`에 추가) | derived | 결정 항목에 "답하지 않으면 어떻게 되는지"를, PR·브랜치·워커는 사람이 아는 이름으로 부른다는 규칙을 옮겼다. "마지막 메시지 이후" 범위와 `/ketchup` 명령은 `brief`와 겹쳐 가져오지 않았다 |
 
 위 표의 adapted `SKILL.md`는 모두 description을 이 환경의 스킬 목록 예산에 맞춰 줄였다. 트리거 문구와 다른 스킬과의 구분만 남기고 동작 설명은 본문에 맡긴다. upstream의 description 변경은 3-way 병합에서 충돌로 잡히니 이 원칙대로 손으로 합친다.
 

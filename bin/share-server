@@ -1,3 +1,0 @@
-#!/bin/sh
-# Serve the share folder read-only on loopback through Caddy (scripts/share_server.py).
-exec python3 "$(dirname "$0")/../scripts/share_server.py" "$@"

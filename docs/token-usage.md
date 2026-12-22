@@ -64,7 +64,6 @@ ANTHROPIC_API_KEY=… python3 scripts/skill_tokens.py calibrate        # 새 계
 
 | 훅 | 이벤트 | 텍스트를 넣는 때 |
 |---|---|---|
-| `onboard.py` | SessionStart | 설정이 적용되지 않은 프로필에서, 적용하거나 거절할 때까지 |
 | `reorient.py` | SessionStart, UserPromptSubmit | 역할(orchestrator·lead)이 선언된 세션의 프롬프트마다, 그리고 세션 시작 |
 | `decision.py` | UserPromptSubmit | Orca 터미널에 그 터미널이 등록한 열린 결정이 있을 때 프롬프트마다 |
 | `prose_check.py` | PreToolUse | 커밋·PR·트래커 쓰기의 문장이 write-plainly에 걸릴 때 |

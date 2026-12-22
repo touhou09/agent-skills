@@ -38,7 +38,6 @@ REFUSAL_ONLY = "no additionalContext; only its reason when it blocks or denies"
 # When each hook in hooks.json puts text into the context. Hooks are not run here: what they inject depends on
 # session state, so its size comes from transcripts (docs/token-usage.md §2). A hook missing here fails the test.
 HOOKS = {
-    "onboard.py": "once per profile, until setup is applied or declined",
     "reorient.py": "sessions with a declared orchestrator or lead role: each prompt, and session start",
     "decision.py": "Orca terminals with an open dashboard decision they registered: each prompt",
     "prose_check.py": "a commit, PR or tracker write whose text breaks write-plainly",

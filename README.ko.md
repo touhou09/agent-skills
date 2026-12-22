@@ -9,7 +9,7 @@
 
 ## 무엇인가
 
-agent-skills는 Claude Code 플러그인이다. 스킬 41개, 에이전트 정의 4개, hook 8개와 명령 몇 개로 이뤄져 있다. 흐름은 둘이다. 하나는 티켓 하나를 첫 수정부터 머지와 티켓 닫기까지 끌고 간다. 다른 하나는 Orca 워커 여러 개를 동시에 돌려 워커마다 티켓 하나를 맡기고, 그 PR들을 순서대로 머지한다.
+agent-skills는 Claude Code 플러그인이다. 스킬 32개, 에이전트 정의 4개, hook 7개와 명령 몇 개로 이뤄져 있다. 흐름은 둘이다. 하나는 티켓 하나를 첫 수정부터 머지와 티켓 닫기까지 끌고 간다. 다른 하나는 Orca 워커 여러 개를 동시에 돌려 워커마다 티켓 하나를 맡기고, 그 PR들을 순서대로 머지한다.
 
 GitHub 저장소의 티켓 작업을 Claude Code에 맡기려는 개발자를 위한 것이다. 단계마다 사람이 승인하는 방식(Human-in-the-loop, HITL)과, 에이전트가 진행하고 사람은 지켜보다 예외에만 끼어드는 방식(Human-on-the-loop, HOTL)을 지점마다 고른다. 사용자 설정 쓰기와 되돌릴 수 없는 행동은 늘 사람의 승인을 기다린다.
 
@@ -49,7 +49,7 @@ https://github.com/user-attachments/assets/4989f7f2-54d3-493a-8692-e0a4157199b0
 - [Orca](https://github.com/stablyai/orca): 여러 세션을 다루는 스킬과 정기 회차
 - Linear, Jira, 또는 로컬 Markdown 폴더(티켓 하나가 파일 하나이고, Obsidian 칸반 보드로 볼 수 있다): 트래커 스킬(설정이 없으면 Linear)
 - Obsidian 또는 평범한 Markdown 폴더: 노트 스킬
-- tailscale, caddy: `preview-watch`와 `share-server`
+- tailscale: `preview-watch`
 
 macOS에서는 전체 설정이 동기화 작업과 기본 자동화를 LaunchAgent로 설치한다. Linux에서는 대신 crontab 줄을 출력하니 직접 넣는다.
 
@@ -76,7 +76,7 @@ https://github.com/JeongJaeSoon/agent-skills 의 Claude Code 플러그인을 설
 
    설치 창이 응답 언어, 체크아웃 경로(기본 `~/src/agent-skills`), 개인 설정 저장소 URL을 묻는다. 셋 다 비워도 된다.
 2. 새 세션을 연다. 플러그인은 세션이 시작될 때 읽히므로 여기서는 `/reload-plugins`로 부족하다.
-3. 새 세션은 받아들이거나 거절할 때까지 매번 `setup-pc`를 제안한다. 거절하면 그 프로필에서는 더 제안하지 않는다. 전체 설정을 하려면 받아들인다. 에이전트가 체크아웃을 clone하고 설정 파일별 diff를 보인다. 설정 파일은 에이전트가 직접 쓰지 않는다. diff를 읽고 에이전트가 건넨 `! python3 ... --apply <해시>` 한 줄을 붙여 넣는다.
+3. 전체 설정을 하려면 새 세션에 "새 PC 세팅해줘"라고 해서 `setup-pc`를 부른다. 에이전트가 체크아웃을 clone하고 설정 파일별 diff를 보인다. 설정 파일은 에이전트가 직접 쓰지 않는다. diff를 읽고 에이전트가 건넨 `! python3 ... --apply <해시>` 한 줄을 붙여 넣는다.
 4. 동기화 작업과 자동화를 켜는 권한 창을 승인하고 세션을 재시작한다.
 
 셸에서만 설치하는 법, 갱신, 승인 지점 전체 표, 제거는 [docs/install.ko.md](docs/install.ko.md)에 있다.
@@ -89,30 +89,13 @@ https://github.com/JeongJaeSoon/agent-skills 의 Claude Code 플러그인을 설
 - 「현황 보고해줘」라고 하면 `brief`가 돈다. Claude Code에 내장 `/brief`가 있어서 직접 부를 때는 `/agent-skills:brief`다.
 - Orca 안에서 `claude --agent agent-skills:orchestrator --name orchestrator`로 최상위 세션을 띄우고 모든 세션을 맡긴다. 오케스트레이터가 프로젝트마다 리드 세션을 띄우고, 리드가 워커를 돌린다.
 
-## Antigravity CLI
-
-개인 Google 계정에서는 Antigravity CLI(`agy`)가 Gemini CLI를 대신하며, Agent Skills도 그대로 지원한다([이전 안내](https://antigravity.google/docs/cli/gcli-migration/)). CLI는 여러 폴더 가운데 `~/.gemini/skills/`에서도 [스킬](https://antigravity.google/docs/skills/)을 읽는다. 이 체크아웃에서 다음 명령을 실행하면 이 저장소의 스킬을 그 폴더에 링크한다. `agy` 설정은 바꾸지 않고, 같은 이름의 기존 스킬도 덮어쓰지 않는다.
-
-```bash
-python3 scripts/agy_skills.py link
-python3 scripts/agy_skills.py status
-```
-
-링크는 체크아웃의 변경을 바로 따라간다. 이 체크아웃을 가리키는 링크만 지우려면 `python3 scripts/agy_skills.py unlink`를 실행한다. 특정 스킬을 빼려면 `--exclude <skill>`(반복·쉼표 구분)을 넘기거나 `~/.config/agent-skills/agy-exclude.txt`에 한 줄에 하나씩 적어 둔다(`#` 주석 무시, `--exclude-file <path>`로 덮어쓰기). 이후 `link`를 다시 실행해도 제외한 스킬은 링크하지 않는다. `agy`에서 `/skills`는 읽어 들인 스킬을 보여 주고, `/skills reload`는 실행 중인 세션에 변경을 반영한다. CLI에서는 `~/.gemini/skills/`의 스킬이 같은 이름의 워크스페이스 스킬이나 `~/.gemini/config/` 스킬보다 우선한다. Antigravity App은 이 폴더를 읽지 않는다([커스터마이즈 탐색](https://antigravity.google/docs/customization-discovery/)).
-
-세션 하나나 실행 하나의 모델은 `--model <id>`로 고른다. 계정에서 쓸 수 있는 ID는 `agy models`가 보여 준다([모델](https://antigravity.google/docs/models/)). 헤드리스 모드(`agy -p`)에서는 모르는 모델 ID를 주면 다른 모델로 바꾸지 않고 실패한다([헤드리스 모드](https://antigravity.google/docs/cli/headless/)).
-
-Orca에서는 `orca agent launch --agent antigravity`로 시작하고, 모델은 `--model <id>`를 붙여 고른다. Orca 1.4.271은 `--model`을 `agy`에 그대로 넘겼고, 턴이 끝나자 에이전트를 완료로 표시했다. 이때 hook이나 창 제목은 필요하지 않았다. 같은 실행에서 Orca는 `--dangerously-skip-permissions`도 붙였다. 이 옵션은 모든 도구 요청을 묻지 않고 승인한다([CLI 레퍼런스](https://antigravity.google/docs/cli/reference/)). 이 설정 작업은 Orca 권한 설정을 바꾸지 않는다.
-
-이 설정은 스킬 폴더를 보이게 할 뿐, 플러그인의 Claude 전용 에이전트 정의·명령·hook을 가져오지는 않는다. Claude 전용 도구나 설정에 의존하는 스킬은 필요한 기능이 없으면 그대로 실행할 수 없다. `agy`는 파일을 한 번 읽을 때 800줄 또는 45 KiB까지만 돌려주므로, `skills/orchestrate/SKILL.md`처럼 큰 `SKILL.md`는 여러 번 나눠 읽어야 한다.
-
 ## 사람이 결정권을 쥐는 지점
 
 - **내 설정.** `setup-pc`, `tune-automode`, `skills-config`는 diff와 `!` 줄만 만들고, 실행은 사람이 한다. 이 동작은 바꿀 수 없다.
 - **권한 창과 거부.** 권한 창은 사람의 응답을 기다린다. auto mode 분류기가 행동을 거부하면 에이전트는 보고하고 멈춘다. 어떤 부류의 행동을 이후 통과시키려면 사람이 `permissions.allow` 항목이나 `tune-automode`가 초안을 쓴 autoMode 규칙을 더한다.
 - **되돌릴 수 없는 행동.** 파괴적 migration, 공유 브랜치 force push, 프로덕션 배포, 바깥으로 보내기는 늘 멈추고 묻는다.
 - **머지.** `orchestrate`와 `deliver-ticket`이 준비된 PR을 스스로 머지하는 것은 그 저장소의 머지를 허용하는 autoMode 규칙이 있을 때뿐이다. 없으면 묻는다. `human-gate` 정책으로 두거나 직접 보겠다고 하면 머지마다 그 앞에서 멈춘다.
-- **정기 정리.** `janitor`와 `pressure-watch`가 끝난 에이전트의 잔여물을 정기적으로 치운다. 끄려면 `skills-sync setup disable <이름>`. `watch-prs`의 내 PR 자동 승인·자동 머지는 설정하기 전까지 꺼져 있다.
+- **정기 정리.** `janitor`와 `pressure-watch`가 끝난 에이전트의 잔여물을 정기적으로 치운다. 끄려면 `skills-sync setup disable <이름>`.
 
 지점마다 기본값과 바꾸는 법은 [docs/install.ko.md](docs/install.ko.md#안전-장치)에 있다.
 
@@ -122,13 +105,12 @@ Orca에서는 `orca agent launch --agent antigravity`로 시작하고, 모델은
 
 | 묶음 | 스킬 | 하는 일 |
 |---|---|---|
-| [티켓 하나](docs/skills.md#티켓-하나) | `write-ticket`, `deliver-ticket`, `ui-review`, `handoff-ticket`, `dispatch-card`, `end-session`, `record-progress` | 티켓 쓰기부터 완료, 다음 티켓 넘기기, 세션 정리, 진행 기록까지 |
+| [티켓 하나](docs/skills.md#티켓-하나) | `write-ticket`, `deliver-ticket`, `ui-review`, `handoff-ticket`, `dispatch-card`, `end-session` | 티켓 쓰기부터 완료, 다음 티켓 넘기기, 세션 정리까지 |
 | [프로젝트 하나](docs/skills.md#프로젝트-하나-orca-워커-여러-개) | `orchestrate`, `measure-delivery` | 여러 티켓을 Orca 워커로 병렬 처리해 머지하고, 끝난 뒤 실제로 어땠는지 잰다 |
 | [머신 하나](docs/skills.md#머신-하나) | `reap-resources`, `secure-fill`, `tune-automode`, `skills-config`, `setup-pc` | 끝난 세션의 잔여물 정리, 에이전트가 보지 않는 비밀값 입력, autoMode 규칙 초안, 설정 키 변경, PC 설치·갱신 |
-| [채팅·GitHub](docs/skills.md#채팅) | `watch-mentions`, `watch-prs` | 나와 관련된 채팅과 PR을 작업으로 모은다 |
 | [어댑터](docs/skills.md#어댑터) | `use-tracker`, `use-notes` | Linear·Jira·Markdown 폴더 티켓, Obsidian·Markdown 노트 |
-| [글쓰기](docs/skills.md#글쓰기) | `brief`, `stage`, `todo`, `map-features`, `write-plainly`, `prune-comments`, `write-skill` | 현황 보고, 단계표, 할 일·보류 큐, 제품 기능 지도, 문체, diff 주석 정리, 스킬 작성 점검 |
-| [pstack](docs/skills.md#pstack-스킬-lauren-tan-mit) | `architect`, `arena`, `blast-radius`, `create-verification-skill`, `figure-it-out`, `how`, `interrogate`, `maintain-verification-skill`, `principles`, `recall`, `reflect`, `show-me-your-work`, `swarm`, `tdd`, `teach`, `why` | 설계, 비교, 영향 범위, 검증, 설명, 회고 |
+| [글쓰기](docs/skills.md#글쓰기) | `brief`, `map-features`, `write-plainly`, `prune-comments`, `write-skill` | 현황 보고, 제품 기능 지도, 문체, diff 주석 정리, 스킬 작성 점검 |
+| [pstack](docs/skills.md#pstack-스킬-lauren-tan-mit) | `architect`, `arena`, `blast-radius`, `create-verification-skill`, `how`, `interrogate`, `maintain-verification-skill`, `principles`, `reflect`, `show-me-your-work`, `tdd`, `why` | 설계, 비교, 영향 범위, 검증, 설명, 회고 |
 
 pstack 묶음은 Lauren Tan의 [pstack](https://github.com/cursor/plugins)(MIT)에서 가져왔고, upstream을 따라가려고 원본 이름을 유지한다. 여러 세션이 함께 일할 때 워커 위의 층은 오케스트레이터(최상위 세션 하나)와 리드(프로젝트 하나를 맡은 세션) 둘이다. 자세한 것은 [orchestrate의 Roles 표](skills/orchestrate/SKILL.md#roles)(영어).
 
@@ -159,8 +141,7 @@ pstack 묶음은 Lauren Tan의 [pstack](https://github.com/cursor/plugins)(MIT)�
 CI가 없다. 변경을 보내기 전에 테스트 파일을 모두 돌린다.
 
 ```bash
-for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_agy_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
-bash scripts/pstack-sync-test.sh
+for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
 ```
 
 ## 라이선스

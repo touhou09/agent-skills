@@ -206,11 +206,6 @@
       "mode": "adapted"
     },
     {
-      "upstream": "skills/swarm/SKILL.md",
-      "local": "skills/swarm/SKILL.md",
-      "mode": "adapted"
-    },
-    {
       "upstream": "skills/reflect/SKILL.md",
       "local": "skills/reflect/SKILL.md",
       "mode": "adapted"
@@ -313,21 +308,6 @@
     {
       "upstream": "skills/arena/SKILL.md",
       "local": "skills/arena/SKILL.md",
-      "mode": "adapted"
-    },
-    {
-      "upstream": "skills/figure-it-out/SKILL.md",
-      "local": "skills/figure-it-out/SKILL.md",
-      "mode": "adapted"
-    },
-    {
-      "upstream": "skills/recall/SKILL.md",
-      "local": "skills/recall/SKILL.md",
-      "mode": "adapted"
-    },
-    {
-      "upstream": "skills/teach/SKILL.md",
-      "local": "skills/teach/SKILL.md",
       "mode": "adapted"
     },
     {
