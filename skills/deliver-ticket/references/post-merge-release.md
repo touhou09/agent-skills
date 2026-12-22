@@ -11,8 +11,9 @@ the session that holds it, and this procedure ends at dev.
 
 Each repo that ships declares its dev path in the `prs` config (`~/.claude/agent-skills.json` →
 `prs.deploy["<owner/repo>"]`); the values are private and never written into a skill. No skill
-documents the `prs` section any more, so `skills-config` sets these keys only when the spec lists
-them in `allow_unknown`.
+documents the `prs` section any more, so `skills-config` sets them only as one whole object: `set`
+`prs.deploy` with every repo's entry (it replaces the map) and list `prs.deploy` in `allow_unknown`. A
+key path through a repo, such as `prs.deploy.acme/app.revision_cmd`, is refused because of the `/`.
 
 | Field | Meaning |
 |---|---|

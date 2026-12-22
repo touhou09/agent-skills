@@ -127,6 +127,20 @@ Session-only plugins (--plugin-dir / --plugin-url):
 - **マーケットプレイス版:** `claude plugin marketplace update jeongjaesoon`、`claude plugin update agent-skills@jeongjaesoon` のあと、動いているセッションで `/reload-plugins`。
 - **チェックアウト:** 同期ジョブが 15 分ごとに fast-forward するので、スキルは自動で最新になります。新しい推奨設定は `python3 <チェックアウト>/scripts/setup.py --update`（dry run）が表示する `--apply` の行で入れるか、セッションに「agent-skills を更新して」と頼みます。個人設定リポジトリがあれば先に `git -C ~/.config/agent-skills/personal pull --ff-only`。ほかにこのリポジトリを pull する仕組みはありません。
 
+### 旧バージョンが有効にしたものの片付け
+
+旧バージョンは Orca の automation `agent-skills watch-prs`、`agent-skills watch-mentions` と LaunchAgent `io.github.jeongjaesoon.share-server` を有効にできました。これらが動かしていたスクリプトはもうなく、`skills-sync setup disable` も `watch-prs`、`watch-mentions`、`share-server` を受け付けません。有効にしていたものがあれば、手で一度だけ削除します。最初の 2 行は automation を id ごとに削除し、次の 2 行は LaunchAgent を止めて plist を削除します（`share-server.label` を変えていればそのラベルを使います）。
+
+```bash
+orca automations list --json   # "agent-skills watch-prs" と "agent-skills watch-mentions" の id を探す
+orca automations remove <id>
+launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.share-server
+rm ~/Library/LaunchAgents/io.github.jeongjaesoon.share-server.plist
+cd <チェックアウト> && find ~/.gemini/skills -maxdepth 1 -type l -lname "$(pwd -P)/skills/*" -delete
+```
+
+最後の行は、Antigravity CLI（agy）用にスキルをリンクしていた人のためのものです。`~/.gemini/skills` のうち、このチェックアウトを指すリンクだけを削除し、削除済みスキルが残した切れたリンクも一緒に消します。まだ更新前でチェックアウトに `scripts/agy_skills.py` があるなら、`python3 <チェックアウト>/scripts/agy_skills.py unlink` でも同じことができます。
+
 ## 安全装置
 
 場面ごとに、既定が人が承認する HITL（Human-in-the-loop）か、エージェントが進めて人は見守る HOTL（Human-on-the-loop）か、そしてその変え方です。
@@ -162,7 +176,7 @@ claude plugin marketplace remove jeongjaesoon
 |---|---|
 | `settings.json` の `env.CLAUDE_CODE_PLUGIN_DIRS` とほかの推奨設定 | `--apply` が表示した戻しの行（`cp settings.json.bak-setup-<時刻> settings.json`）を実行するか、不要なキーを消す。動いているセッションは再起動する |
 | 同期ジョブ（macOS） | `launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.agent-skills-sync` のあと `~/Library/LaunchAgents/io.github.jeongjaesoon.agent-skills-sync.plist` を削除 |
-| 自動化 | 1 つずつ `<チェックアウト>/bin/skills-sync setup disable <名前>`。LaunchAgent のものはその agent も止める。手で入れた `bin/reap-hard` とダッシュボードの agent は `<チェックアウト>/bin/reap-hard uninstall`、`<チェックアウト>/bin/orch-dash uninstall-agent` |
+| 自動化 | 1 つずつ `<チェックアウト>/bin/skills-sync setup disable <名前>`。LaunchAgent のものはその agent も止める。手で入れた `bin/reap-hard` とダッシュボードの agent は `<チェックアウト>/bin/reap-hard uninstall`、`<チェックアウト>/bin/orch-dash uninstall-agent`。有効にした preview-watch は `<チェックアウト>/bin/preview-watch uninstall`。旧バージョンが有効にしたものは [旧バージョンが有効にしたものの片付け](#旧バージョンが有効にしたものの片付け) |
 | 状態ファイル | `~/.local/state/agent-skills/` を削除 |
 
 残るものが 2 つあります。Orca の automation 登録は `disable` で止まるだけで削除はされません。`~/.claude/agent-skills.json` は、どの手順でも削除されません。不要なら自分で削除します。

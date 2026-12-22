@@ -127,6 +127,20 @@ Session-only plugins (--plugin-dir / --plugin-url):
 - **마켓플레이스 사본:** `claude plugin marketplace update jeongjaesoon`, `claude plugin update agent-skills@jeongjaesoon`, 그다음 떠 있는 세션에서 `/reload-plugins`.
 - **체크아웃:** 동기화 작업이 15분마다 fast-forward하므로 스킬은 저절로 최신이 된다. 새 권장 설정은 `python3 <체크아웃>/scripts/setup.py --update`(dry run)가 출력한 `--apply` 줄로 넣거나, 세션에 "agent-skills 업데이트해줘"라고 한다. 개인 설정 저장소가 있으면 먼저 `git -C ~/.config/agent-skills/personal pull --ff-only`. 이 폴더를 pull하는 작업은 따로 없다.
 
+### 옛 버전이 켠 것 정리
+
+옛 버전은 Orca automation `agent-skills watch-prs`, `agent-skills watch-mentions`와 LaunchAgent `io.github.jeongjaesoon.share-server`를 켤 수 있었다. 이제 이들이 돌리던 스크립트는 없고, `skills-sync setup disable`도 `watch-prs`, `watch-mentions`, `share-server`를 더는 받지 않는다. 켜 둔 것이 있으면 손으로 한 번 지운다. 처음 두 줄은 automation을 id로 하나씩 지우고, 다음 두 줄은 LaunchAgent를 내리고 plist를 지운다(`share-server.label`을 바꿨으면 그 라벨을 쓴다).
+
+```bash
+orca automations list --json   # "agent-skills watch-prs", "agent-skills watch-mentions"의 id를 찾는다
+orca automations remove <id>
+launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.share-server
+rm ~/Library/LaunchAgents/io.github.jeongjaesoon.share-server.plist
+cd <체크아웃> && find ~/.gemini/skills -maxdepth 1 -type l -lname "$(pwd -P)/skills/*" -delete
+```
+
+마지막 줄은 Antigravity CLI(agy)용으로 스킬을 링크해 둔 사람을 위한 것이다. `~/.gemini/skills`에서 이 체크아웃을 가리키는 링크만 지우고, 지운 스킬이 남긴 끊긴 링크도 함께 지운다. 아직 업데이트 전이라 체크아웃에 `scripts/agy_skills.py`가 있으면 `python3 <체크아웃>/scripts/agy_skills.py unlink`가 같은 일을 한다.
+
 ## 안전 장치
 
 지점마다 기본이 사람이 승인하는 HITL(Human-in-the-loop)인지, 에이전트가 진행하고 사람은 지켜보는 HOTL(Human-on-the-loop)인지와, 바꾸는 법이다.
@@ -162,7 +176,7 @@ claude plugin marketplace remove jeongjaesoon
 |---|---|
 | `settings.json`의 `env.CLAUDE_CODE_PLUGIN_DIRS`와 다른 권장 설정 | `--apply`가 출력한 되돌리기 줄(`cp settings.json.bak-setup-<시각> settings.json`)을 치거나 원하지 않는 키를 지운다. 떠 있는 세션은 재시작한다 |
 | 동기화 작업(macOS) | `launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.agent-skills-sync` 뒤 `~/Library/LaunchAgents/io.github.jeongjaesoon.agent-skills-sync.plist` 삭제 |
-| 자동화 | 하나씩 `<체크아웃>/bin/skills-sync setup disable <이름>`. LaunchAgent인 것은 그 agent도 내린다. 손으로 설치한 `bin/reap-hard`와 대시보드 agent는 `<체크아웃>/bin/reap-hard uninstall`, `<체크아웃>/bin/orch-dash uninstall-agent` |
+| 자동화 | 하나씩 `<체크아웃>/bin/skills-sync setup disable <이름>`. LaunchAgent인 것은 그 agent도 내린다. 손으로 설치한 `bin/reap-hard`와 대시보드 agent는 `<체크아웃>/bin/reap-hard uninstall`, `<체크아웃>/bin/orch-dash uninstall-agent`. 켜 둔 preview-watch는 `<체크아웃>/bin/preview-watch uninstall`. 옛 버전이 켠 것은 [옛 버전이 켠 것 정리](#옛-버전이-켠-것-정리) |
 | 상태 파일 | `~/.local/state/agent-skills/` 삭제 |
 
 남는 것이 둘 있다. Orca automation 등록은 `disable`이 끄기만 하고 지우지 않는다. `~/.claude/agent-skills.json`은 어떤 단계도 지우지 않으니 필요하면 직접 지운다.

@@ -127,6 +127,20 @@ In a session, `/agent-skills:brief` should answer with a status report. Bare `/b
 - **Marketplace copy:** `claude plugin marketplace update jeongjaesoon`, then `claude plugin update agent-skills@jeongjaesoon`, then `/reload-plugins` in running sessions.
 - **Checkout:** the sync job fast-forwards it every 15 minutes, so the skills stay current on their own. New recommended settings come from `python3 <checkout>/scripts/setup.py --update` (a dry run) and the `--apply` line it prints, or ask a session to "update agent-skills". If you keep a personal repo, `git -C ~/.config/agent-skills/personal pull --ff-only` first; nothing else pulls it.
 
+### Leftovers from older versions
+
+Older versions could turn on the Orca automations `agent-skills watch-prs` and `agent-skills watch-mentions` and the LaunchAgent `io.github.jeongjaesoon.share-server`. Their scripts are gone now, and `skills-sync setup disable` no longer accepts `watch-prs`, `watch-mentions` or `share-server`. If you turned any of them on, remove it once by hand: the first two lines remove each automation by its id, the next two unload the LaunchAgent and delete its plist (use your own label if you set `share-server.label`).
+
+```bash
+orca automations list --json   # ids of "agent-skills watch-prs" and "agent-skills watch-mentions"
+orca automations remove <id>
+launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.share-server
+rm ~/Library/LaunchAgents/io.github.jeongjaesoon.share-server.plist
+cd <checkout> && find ~/.gemini/skills -maxdepth 1 -type l -lname "$(pwd -P)/skills/*" -delete
+```
+
+The last line is for those who linked the skills for Antigravity CLI (agy). It deletes only the links in `~/.gemini/skills` that point into this checkout, including the broken ones left by removed skills. If the checkout is not updated yet and still has `scripts/agy_skills.py`, `python3 <checkout>/scripts/agy_skills.py unlink` does the same.
+
 ## Safety rails
 
 Where a human approves (HITL, human in the loop) and where the agent goes ahead while you watch (HOTL, human on the loop), by default, and how to change it.
@@ -162,7 +176,7 @@ A full setup (path B or C) also needs:
 |---|---|
 | `env.CLAUDE_CODE_PLUGIN_DIRS` and the other recommended settings in `settings.json` | Run the rollback line `--apply` printed (`cp settings.json.bak-setup-<time> settings.json`), or delete the keys you do not want. Restart running sessions |
 | The sync job (macOS) | `launchctl bootout gui/$(id -u)/io.github.jeongjaesoon.agent-skills-sync`, then delete `~/Library/LaunchAgents/io.github.jeongjaesoon.agent-skills-sync.plist` |
-| The automations | `<checkout>/bin/skills-sync setup disable <name>` for each; for a LaunchAgent one it also unloads the agent. `<checkout>/bin/reap-hard uninstall` and `<checkout>/bin/orch-dash uninstall-agent` if you installed those by hand |
+| The automations | `<checkout>/bin/skills-sync setup disable <name>` for each; for a LaunchAgent one it also unloads the agent. `<checkout>/bin/reap-hard uninstall` and `<checkout>/bin/orch-dash uninstall-agent` if you installed those by hand, and `<checkout>/bin/preview-watch uninstall` if you turned it on. For what an older version turned on, see [Leftovers from older versions](#leftovers-from-older-versions) |
 | State | Delete `~/.local/state/agent-skills/` |
 
 Two things are left behind: the Orca automation registrations, which `disable` turns off but does not delete, and `~/.claude/agent-skills.json`, which no step deletes; delete it yourself if you want it gone.
