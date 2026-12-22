@@ -1,4 +1,4 @@
-<!-- translated-from: d0504930e931c5e93c2dccc4f028e124b1374296 -->
+<!-- translated-from: f8f70c98e1622fcbb54dda97fca362bab602cb28 -->
 # スキルカタログ
 
 `agent-skills` プラグインに入っているスキル32個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック7個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
