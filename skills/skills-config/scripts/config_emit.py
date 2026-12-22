@@ -5,7 +5,7 @@
   config_emit.py --spec SPEC [--apply HASH]    dry run (default) or apply
   FILE [--apply HASH]                          the emitted copy: same, with its embedded spec
 
-SPEC: {"agent_skills": {"set": {"prs.after_hours": "send-now"}, "unset": ["prs.cron"], "allow_unknown": ["prs.new_key"]},
+SPEC: {"agent_skills": {"set": {"reap.hours": 12}, "unset": ["reap.plan_repeat"], "allow_unknown": ["reap.new_key"]},
        "permissions": {"add": ["Edit(//abs/path/**)"], "remove": ["..."]},
        "autoMode": <a tune-automode spec: add / replace / remove>,
        "settings": ["profile", "home"]}

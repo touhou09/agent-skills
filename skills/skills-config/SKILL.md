@@ -36,7 +36,7 @@ One entry point for the user-level settings agent-skills depends on: keys in `~/
 3. **Write the spec.**
 
    ```json
-   {"agent_skills": {"set": {"prs.after_hours": "schedule-certain-only"}, "unset": ["prs.cron"], "allow_unknown": []},
+   {"agent_skills": {"set": {"reap.hours": 12}, "unset": ["reap.plan_repeat"], "allow_unknown": []},
     "permissions": {"add": ["Edit(//<abs path>/projects/*/memory/**)"], "remove": []},
     "autoMode": {"add": {"allow": ["<rule from tune-automode>"]}},
     "settings": ["profile", "home"]}
