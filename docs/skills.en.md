@@ -1,7 +1,7 @@
-<!-- translated-from: 1f4f445274b668840c10e8fd0cb4893958eb59d0 -->
+<!-- translated-from: d0504930e931c5e93c2dccc4f028e124b1374296 -->
 # Skill catalog
 
-This page covers the 41 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 8 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
+This page covers the 32 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 7 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
 
 Follow the [configuration migration guide](configuration-migration.md) for changed defaults and preservation of existing data. Notes, ledgers and personal folders require explicit configuration; report time defaults to UTC.
 
@@ -21,9 +21,7 @@ Machine     reap-resources (clears processes, Docker leftovers and branches that
             tune-automode (a classifier denial into the smallest autoMode rule; the user applies it)
             skills-config (change agent-skills.json keys or permissions.allow: emit → the human's --apply)
             setup-pc (set up or update a PC: dry-run diff → the human's --apply line)
-Chat        watch-mentions (mentions, name mentions and new replies in threads the user joined,
-              in public channels, sent to the orchestrator or lead in one message)
-Anywhere    record-progress (when to record what) → use-tracker (tickets) · use-notes (notes)
+Anywhere    use-tracker (tickets) · use-notes (notes)
               · pstack skills (design · review · verification · retrospective)
 ```
 
@@ -32,12 +30,9 @@ Which skill owns a PR, and who merges it:
 | Skill | PRs it owns | Merge |
 |---|---|---|
 | deliver-ticket | My PR this session is working: writing, review replies, merge, release | The session, per §5 (`gh pr merge`; a stack lands with merge-async) |
-| watch-prs | Waiting PRs a scheduled round collects: review requests naming me, my PRs waiting on review (requests, reminders), my PRs ready to merge | Only my PRs that pass every `merge_repos` gate |
 | orchestrate | A program worker's PRs | `orch land`, or a plain merge the human approved |
-| handoff-ticket · record-progress | Opens no PR: picks the next card, or records opened, reviewed and merged | Never |
+| handoff-ticket | Opens no PR: picks the next card | Never |
 
-- deliver-ticket ↔ watch-prs: a PR whose branch is checked out in a live worktree is merged by that session; watch-prs skips it.
-- orchestrate ↔ watch-prs: a PR in a program ledger is merged by `orch land`; watch-prs does not merge it even after the program stops, and only sends its reminders. A program whose ledger has no event within `stale_days` counts as abandoned, and its PRs go back to watch-prs for reminders and merges.
 - orchestrate ↔ deliver-ticket: workers run deliver-ticket but merge with `orch land` instead of §5.
 - handoff-ticket's "머지하고 다음 진행해줘" (merge, then go on): deliver-ticket merges; handoff-ticket only opens the next card after.
 
@@ -60,7 +55,7 @@ Which skill owns a PR, and who merges it:
 ### deliver-ticket (formerly `ship-pr`)
 - **When:** From before the first multi-file edit until the ticket is done. Creating, updating and merging PRs ("pr 작성까지" (up to writing the PR), "머지까지 진행해줘" (take it all the way to the merge)), releases, answering review comments, independent reviews, "동작확인" (check that it works), "내가 확인할 거 있어?" (anything I need to check?), "이 티켓 끝내줘" (finish this ticket), and stack work all belong here.
 - **What it does:**
-  - **Plan:** It doesn't enter plan mode or wait for approval. The ticket gets a single plan comment (edited when the plan changes); progress goes in the worklog and the result in a completion comment. It calls other skills depending on the shape of the work: `figure-it-out` for big migrations or multi-step changes, `architect` (→ `arena`) for design decisions that are hard to undo, `how` for unfamiliar code, and `why` for code whose reason is unclear.
+  - **Plan:** It doesn't enter plan mode or wait for approval. The ticket gets a single plan comment (edited when the plan changes); progress goes in the worklog and the result in a completion comment. For big migrations or multi-step changes it writes the phases and a done condition before the first edit and keeps decisions with `show-me-your-work`. It calls other skills depending on the shape of the work: `architect` (→ `arena`) for design decisions that are hard to undo, `how` for unfamiliar code, and `why` for code whose reason is unclear.
   - **Build:** Only on a worktree branch. Non-trivial logic isn't committed without a runnable test. A bug starts with a failing reproduction test. Anything found outside the scope is fixed in this diff, filed as a follow-up ticket, or only noted in the worklog.
   - **Evidence rules:**
     - Every line that ships needs runtime evidence, and changes that came from a disproved hypothesis are reverted.
@@ -84,7 +79,7 @@ Which skill owns a PR, and who merges it:
     - Standalone card: squash-merges on its own unless the user put it on hold.
     - After leaving the completion comment, it moves on to `handoff-ticket` in the same turn.
 - **Bundled:** `scripts/sticky-comment.sh` (keeps PR test results in a single comment). The skill body keeps only the rules that decide what ships; procedures are split into references: `evidence.md` (bug, refactor and existing-fix procedures), `independent-review.md` (independent review procedures), `pull-request.md` (PR body sections and stacks), `review-loop.md` (the loop from opening the PR to ready, and watching when someone else merges), `review-bot-triage.md` (how to sort review threads into fix / dismiss / ask; used for CodeRabbit, Copilot and human reviews).
-- **Related:** `figure-it-out`, `architect`, `how`, `why`, `tdd`, `prune-comments`, the verdict framework from `interrogate`, `write-plainly`, `blast-radius`, `write-ticket`, `use-tracker`, `use-notes`, `orchestrate` (`orch land`, `orch heavy`), `handoff-ticket`.
+- **Related:** `architect`, `how`, `why`, `tdd`, `prune-comments`, the verdict framework from `interrogate`, `write-plainly`, `blast-radius`, `write-ticket`, `use-tracker`, `use-notes`, `orchestrate` (`orch land`, `orch heavy`), `handoff-ticket`.
 
 ### ui-review
 - **When:** before a mockup, a screen or a UI PR is shown to a person ("UI 리뷰해줘", "시안 점검해줘"), and after a person points out a UI problem, to add the rule.
@@ -123,9 +118,6 @@ Which skill owns a PR, and who merges it:
   - A card whose brief has a `CLOSE` line (`dispatch-card`, or a card an orchestrator or lead made with `worktree create`) also closes itself in the same turn once its done criteria are met. It does not leave the cleanup to the parent session.
   - Before ending, it checks the background subagents this session started, the git worktrees it made and the child cards it dispatched.
   - Writes the report first and runs the close command as its last tool call.
-
-### record-progress
-Records verified milestones in the configured tracker or notes store within the user's authorized workflow. Keeps state separate from reasoning, classifies follow-ups, avoids duplicate writes, and does not post chat announcements.
 
 ## One project (several Orca workers)
 
@@ -168,7 +160,7 @@ Records verified milestones in the configured tracker or notes store within the 
     - `mailbox_guard.py`: a transition shim that moves old installs over to the hook.
     - Test files.
   - `assets/dashboard/`: the dashboard UI.
-- **Related:** Workers follow `deliver-ticket`. It draws on `use-tracker`, `use-notes`, `create-verification-skill`, `show-me-your-work`, `swarm`, `measure-delivery`, `reap-resources`, `reflect`, and `end-session`.
+- **Related:** Workers follow `deliver-ticket`. It draws on `use-tracker`, `use-notes`, `create-verification-skill`, `show-me-your-work`, `measure-delivery`, `reap-resources`, `reflect`, and `end-session`.
 
 ### measure-delivery
 - **When:** "성과 측정" (measure the results), or questions about whether follow-up tickets are growing or shrinking, rework, or token cost. `orchestrate` also calls it in its Close step.
@@ -228,18 +220,10 @@ Records verified milestones in the configured tracker or notes store within the 
 
 ### setup-pc
 - **When:** agent-skills goes onto another PC, or an installed PC needs bringing up to date. "새 PC 세팅해줘" (set up a new PC), "다른 PC 에서도 똑같이 쓰게 해줘" (make another PC work the same way), "agent-skills 업데이트해줘" (update agent-skills), "플러그인 최신화" (bring the plugin up to date), "set up agent-skills on a new PC", "update agent-skills".
-- **New PC:** The human only runs `/plugin install` inside a session (its install dialog asks for the answer language, the checkout path and a personal config repo) and opens a new session. The plugin's SessionStart hook (`hooks/onboard.py`) notices a PC that was never set up and offers this skill; the skill clones the checkout and the personal repo, then goes on to the dry run and the one line below. The steps that write no settings file (the sync job, the janitor, pressure-watch, watch-prs and watch-mentions automations, the check table) the skill runs as `setup.py --actions-only`, and the guard hook shows a permission dialog for it. Design: [zero-command-setup.md](zero-command-setup.md).
+- **New PC:** The human only runs `/plugin install` inside a session (its install dialog asks for the answer language, the checkout path and a personal config repo) and opens a new session. When the human calls this skill, it clones the checkout and the personal repo, then goes on to the dry run and the one line below. The steps that write no settings file (the sync job, the janitor and pressure-watch automations, the check table) the skill runs as `setup.py --actions-only`, and the guard hook shows a permission dialog for it. Design: [zero-command-setup.md](zero-command-setup.md).
 - **What it does:** The entry point is the checkout's `scripts/setup.py`. The skill asks for the language and whether to bind an Orca Run, runs a dry run that shows a diff per settings file, and hands the human one `! python3 -I … --apply <hash>` line. That line takes a backup, merges idempotently (adds only what is missing, never overwrites a value, except that it turns off an enabled marketplace copy), replaces atomically, reads back and prints a rollback line per file; it then turns on the launchd sync job, a sync and the default-on scheduled automations, and prints the `scripts/setup_check.py check` table. The values come from the repo's recommended defaults (`scripts/recommended-settings.json`: checkout loading, `language`, `outputStyle`, the default permission mode, a generalized autoMode bundle, a `permissions.allow` bundle with only lookups and the dashboard server, minimal `agent-skills.json` keys) and the personal repo's `agent-skills.json` and tracker site rules; internal name lists, personal instructions, agents and autoMode rules are never carried. An item offered once is recorded, so a rule the human removed is not offered again. `--update` is the update mode: its dry run doesn't even fetch and shows only new recommendations, and its `--apply` line fast-forwards the checkout, then checks the plan again. An autoMode rule with a recommended rule's label (the text before its first colon) but older text is reported as `drifted`, never duplicated; `--replace-drifted [LABEL ...]` plans only its replacement with the recommended text. The first output line names the settings.json it plans for (`--settings` picks another). `check --baseline` against a file exported on the old PC is optional. The skill never writes a settings file and never runs `--apply`.
 - **Ships with:** `scripts/setup_check.py`, its tests. In the repo: `scripts/setup.py`, `scripts/recommended-settings.json`, `scripts/test_setup.py`.
 - **Related:** A single action blocked after setup goes to `tune-automode`; user `permissions.allow` and `agent-skills.json` keys outside the bundle to `skills-config`; hooks to `update-config`; what the automations do to `reap-resources`; reloading running sessions to `skills-sync broadcast`. `bootstrap.py`, which only loads the checkout, is still there, and `setup.py` rewrites its launchd job.
-
-## Chat and reviews
-
-### watch-prs
-Collects personal review requests and the user's PRs waiting for review in configured repositories. A per-head ledger deduplicates work. Notifications, reminders, automatic merging and bot approvals require their settings and user authorization. Program PRs belong to `orchestrate`.
-
-### watch-mentions
-Monitors configured public channels for mentions and replies when requested. Uses a seen ledger to avoid duplicate notifications and routes work proposals to the orchestrator or lead; it does not grant permission to read unrelated private conversations. It searches only with `slack_search_public` (or the connected Slack server's public-only search); private channels and DMs are read only when the user turns on `read_private`.
 
 ## Adapters
 
@@ -267,21 +251,7 @@ Monitors configured public channels for mentions and replies when requested. Use
 ## Writing
 
 ### brief
-Reports completed work, current work, decisions and human-only steps with evidence. Every report, on request or periodic (`--periodic`), is `orch brief render`'s output sent as printed (`--telegram` for Telegram); the model passes only the headline sentence, decisions and an insight block. A wrong row is fixed in the record (`orch board set`, `orch stage set`) and rendered again, never edited in the output. Rows are rebuilt on every render from live Orca cards, leads and Runs, the report files that cards' REPORT lines point to, and GitHub PR state. Each row's session column says whether the session running it is working (`작업 중`), stopped (`멈춤`) or gone (`세션 없음`), linked by its Orca worktree rather than a terminal handle. Rows waiting on a human split into what the owner must clear and what waits on someone else's review or answer. The stage table and the to-do and on-hold queue appear only as pointer lines to the `stage` and `todo` skills. Reports are written by hand only when the renderer fails, or for one session's own report (`end-session`); that format is in `references/hand-format.md`.
-
-### stage
-- **When:** "단계표 보여줘" (show the stage table), `/agent-skills:stage`. `brief` shows the stage table only as a one-line link, so call this when the table itself is needed.
-- **What it does:**
-  - Sends the output of `orch stage show [--program P] [--telegram] [--all]` as printed. Rows that are all done, or unchanged for 7 days (`stage_idle_d`), are folded into a count; `--all` shows everything. To fit 78 columns it cuts only long names and PR keys to `…[n]`; when the stage columns alone exceed 78 it prints as is and exits 1.
-  - The dashboard's fleet tick builds the stage table (task / PR merged / dev check / prod check) every minute: for each program whose ledger moved in the last 7 days, one row per predicate item and per worker card in the Run. The merge cell is filled only when there is a merge sha, and the dev and prod cells stay empty. A cell a human or an agent checked is written over with `orch stage set <program>/<item>`, and that value wins over the generated one. On the dashboard it is the Stages screen. When an active program has no rows, or none updated for `board.stage_warn_h` hours (default 6), the reorient hook warns in one line on every prompt.
-- **Related:** Where `brief`'s stage-table line points. The recording rules are in `orchestrate`'s `references/dashboard.md`, "The stage table".
-
-### todo
-- **When:** "할 일 보여줘" (show the to-dos), "보류 큐 보여줘" (show the on-hold queue), `/agent-skills:todo`. `brief` only counts to-dos and the on-hold queue in one line, so call this when the list is needed.
-- **What it does:**
-  - Sends the output of `orch board todo list [--telegram]` as printed. Two tables. The to-do table (status ⏰ due / 📅 waiting · when · task · owner) puts due items first, then by date, then undated items in the order they were added. The on-hold queue table (# · task · condition for its turn · owner) is in order, with ▶ (next) on the first row. Numbers count from 1 without closed items, and match the numbers `later move`, `later drop` and `todo from-later` take. The counts in the table header use the same basis as brief's pointer line (due to-dos and on-hold items whose trigger is met, shown as ❔ needs checking, are counted apart). When `--after` repeats the date of `--due`, the when cell shows it once. To fit 78 columns it cuts only long cells to `…[n]` and puts the full text under the table. Telegram gets lines, not tables.
-  - Adding and closing: a to-do is `orch board todo add <task> (--due D | --after C) --who W`, closed with `orch board done do:<k>`; an on-hold item becomes a to-do with `todo from-later <n> --who W`. An on-hold item is `orch board later add <task> --trigger <condition for its turn> [--who W] [--at N]`, and `later move <n> --to N` changes its turn.
-- **Related:** Where `brief`'s to-do and on-hold line points. On the dashboard it is the To-do page.
+Reports completed work, current work, decisions and human-only steps with evidence. Every report, on request or periodic (`--periodic`), is `orch brief render`'s output sent as printed (`--telegram` for Telegram); the model passes only the headline sentence, decisions and an insight block. A wrong row is fixed in the record (`orch board set`, `orch stage set`) and rendered again, never edited in the output. Rows are rebuilt on every render from live Orca cards, leads and Runs, the report files that cards' REPORT lines point to, and GitHub PR state. Each row's session column says whether the session running it is working (`작업 중`), stopped (`멈춤`) or gone (`세션 없음`), linked by its Orca worktree rather than a terminal handle. Rows waiting on a human split into what the owner must clear and what waits on someone else's review or answer. The stage table and the to-do and on-hold queue appear only as pointer lines to `orch stage show` and `orch board todo list`. Reports are written by hand only when the renderer fails, or for one session's own report (`end-session`); that format is in `references/hand-format.md`.
 
 ### map-features
 - **When:** People need a map of what a product does today: a PRD, a roadmap, onboarding, a status doc. "feature map 만들어줘" (make a feature map), "기능 지도 그려줘" (draw a feature map), "지금 뭐가 구현돼 있는지 정리해줘" (list what is built now). A map that a verify skill uses to drive features is `create-verification-skill`; how one subsystem works is `how`.
@@ -338,7 +308,6 @@ These skills come from [pstack](https://github.com/cursor/plugins), adapted for 
   - It reads every candidate in full, scores them against each criterion, and picks the base. One or two better pieces from the other candidates are grafted on by hand.
   - If the candidates converge on the same shape, it uses that shape as is; if they diverge sharply, it goes back and redefines the task.
   - It returns one deliverable plus a short synthesis note recording the base, what was grafted, what was dropped, and the verification result.
-- **How it differs from swarm:** swarm splits the work up, sweeps it, and returns a report. arena makes candidates compete on the same work and produces one deliverable.
 
 ### blast-radius
 - **When:** "이거 바꾸면 뭐가 깨져?" (what breaks if I change this?), and small diffs you don't trust.
@@ -348,16 +317,6 @@ These skills come from [pstack](https://github.com/cursor/plugins), adapted for 
   - Pulls in the PRs and commits behind the changed code, following `why`'s procedure.
   - Cross-checks big changes with an independent reviewer.
   - Reports what the change does, why it's safe, the risks, what was checked, and what to check before merging.
-
-### figure-it-out
-- **When:** `/figure-it-out`, "알아서 설계해서 진행해줘" (design it yourself and get going), "큰 마이그레이션" (a big migration), "자리 비운 동안 끝내줘" (finish it while I'm away), and large multi-step work with no procedure that fits. `deliver-ticket`'s planning step calls it. Running several tickets as parallel cards is `orchestrate`'s job.
-- **What it does:** Designs the order of the work before the code.
-  1. **Frame:** Writes the done condition as a falsifiable statement, puts numbers on the scope, and sets how strict to be based on the risk. The frame goes in the ticket's plan comment or the worklog, and reversible work doesn't wait for anyone. Only irreversible steps get a one-time approval on the spot.
-  2. **Design:** Splits the work into units that can land separately and starts with the least understood one. It first builds a verification harness that captures values from before the change. Designs that are hard to undo are settled with `architect` (→ `arena`). Parallel work only where boundaries separate cleanly, with a worktree for each worker.
-  3. **Loop:** For each unit: a hypothesis, the smallest change, a measurement on the real artifact, then keep or revert. Delegated work is judged by reading the result directly or by an independent reviewer. Verdicts are VERIFIED / NOT VERIFIED / INCONCLUSIVE.
-  4. **Trail:** Keeps a decision record with `show-me-your-work` and usually commits it so it can be read in the PR.
-  5. **Verify:** Checks the whole result against the Frame's done condition in the real product, and turns corrections that kept recurring into checks or scripts.
-- **Relation to deliver-ticket:** Review, commits and pushes for each unit follow `deliver-ticket`'s rules.
 
 ### how
 - **When:** "X는 어떻게 동작해?" (how does X work?), "이건 어디에 둬야 해?" (where should this go?), and before editing a subsystem that neither you nor an upstream report has read.
@@ -392,16 +351,6 @@ These skills come from [pstack](https://github.com/cursor/plugins), adapted for 
 - **What it does:** An index of 25 principles (Core, Architecture, Verification, Delegation, Meta). Delegation also carries one line this repo added, Stay Answerable (the `orchestrate` rule). For a principle that applies, it reads the leaf file in full. Examples: fix the root cause, test behavior, subtract before adding, don't wait for humans.
 - **Bundled:** 25 files, `references/principle-*.md`, and the measurement checklist `references/benchmark-checklist.md`.
 
-### recall
-- **When:** "어디까지 했지" (where did I leave off?), "X 작업 어디까지 했더라" (how far did I get with X?), "최근 작업 정리해줘" (sum up my recent work), "이번 주에 뭐 했지" (what did I do this week?), 'catch me up'. Also before starting or resuming work that an earlier session touched.
-- **What it does:**
-  - States the scope first (period, 7 days by default; topic; repo). Sessions from other repos are neither asked about nor read.
-  - Past sessions are found under `~/.claude/projects/<encoded path>/`. Orca cards have a different path for each worktree, so it checks the main checkout, `git worktree list`, and cards that were already removed (same parent folder). If the `orca search` index is on, it uses that first. The index can only be turned on in the Orca app, under Settings → Agent Session Search → Search inside sessions, with the switch for this computer (there's no CLI). If it's off, it searches with grep and mentions this setting in one line at the end of the answer.
-  - With many sessions, haiku subagents split the reading and return, for each session, the goal, decisions, remaining work, blockers and outputs. The raw text stays inside the subagents.
-  - If the topic points at a feature, file or bug, it also checks `why`'s source investigation, the worklog (`use-notes`) and tickets (`use-tracker`). That's where reverted fixes and symptoms that keep being reported turn up.
-  - It checks the current state of PRs, branches, tickets and cards with `git`, `gh`, the tracker, and `orca worktree list`.
-  - The answer is a short summary, a status tag for each thread (`[merged #N]`, `[open PR #N]`, `[in flight <branch>]`, and so on), the recurring problems, and one next step.
-
 ### reflect
 - **When:** "reflect", "스킬에 반영해줘" (put this into the skills), "스킬이 왜 안 떴어" (why didn't the skill trigger?), "이 세션 돌아보고 스킬 개선해줘" (look back on this session and improve the skills), "개선 이력 보여줘" (show me the improvement history). It's called automatically in program mode from `orchestrate`'s Close, and in session mode from `end-session` when a human corrected how the work was done.
 - **What it does:**
@@ -421,22 +370,6 @@ These skills come from [pstack](https://github.com/cursor/plugins), adapted for 
   - When the work is done, it audits the log against the transcript.
   - An independent reviewer checks it, and the end of the response says who reviewed it.
 - **Bundled:** `scripts/log.sh` (appends rows), `references/decision-log-template.tsv`.
-
-### swarm
-- **When:** `/swarm`, "병렬로 훑어줘" (sweep it in parallel), "나눠서 동시에 확인해줘" (split it up and check it all at once), broad split-up sweeps, or races to see who gets a result first. Competing and merging into one deliverable is `arena`; landing several tickets in parallel is `orchestrate`.
-- **What it does:**
-  - First sets the done condition and the shape (split, race, or a mix). A race is decided by the first to pass (first pass) or by a full ranking (rank all).
-  - Launches workers as `Agent` (worktree isolation, in the background), and long-running jobs as Orca workers. An Orca worker's `--base-branch` is accepted only for new-top-level and new-child placements.
-  - Workers report PASS / ISSUES / BLOCKED. A report missing the commit and the method is rerun once.
-  - Collects the results into one table.
-
-### teach
-- **When:** 'teach me this', "이거 제대로 이해하고 싶어" (I want to really understand this), "이 변경 이해시켜줘" (help me understand this change), "처음 보는데 이 구조 설명해줘" (I'm new to this, explain the structure). A single how-does-it-work question is `how`, and a why question is `why`.
-- **What it does:**
-  - Depending on why you're asking (you want to change it, you're reviewing it, or it's your first look), it settles on a few takeaways, calls `how` and `why` in parallel, and weaves them into one explanation. `why`'s confidence wording is kept as is.
-  - It starts from the general definition and then connects it to the code at hand. It gives the smallest complete answer first and goes deeper when asked.
-  - With three or more moving parts, it draws diagrams that add one piece at a time (mermaid, ASCII).
-  - The writing follows `write-plainly`, in the user's language.
 
 ### tdd
 - **When:** Fixing a bug that has a cheap local test target, or when TDD, a failing test or a regression test is requested.
@@ -535,8 +468,6 @@ Program state lives in `~/.claude/programs/<slug>/`: `program.json`, the append-
 Allow is given only to a single command with no shell operators, redirections, substitutions or variables. The one variable allowed is `$ORCA_TERMINAL_HANDLE`. The subcommand must come right after the command name; if a flag comes first, no decision is made. Calls without a decision go through the normal permission flow (the auto mode classifier and the user's own rules).
 
 ### Re-orienting the orchestrator and leads
-`hooks/onboard.py` (SessionStart `startup|clear`). Only when neither this profile's user settings (`env.CLAUDE_CODE_PLUGIN_DIRS`, checked per Orca profile) nor the session's own environment variable of that name loads the checkout, it adds a paragraph telling the agent to offer `setup-pc`, with the values from the install dialog. It adds nothing to `-p` sessions (`CLAUDE_CODE_ENTRYPOINT` is `sdk-cli`). Agent SDK sessions (`sdk-ts`, `sdk-py`) may be a GUI a person types into, so they get it, and the paragraph says to ignore it when the first request is a brief or an automation prompt. Credentials in URLs are stripped first. When the human declines, the agent runs `onboard.py --decline` and that profile is not asked again. `AGENT_SKILLS_ONBOARD=0` turns it off everywhere.
-
 `hooks/reorient.py` runs on SessionStart and UserPromptSubmit for declared roles only. It reads the host's `agent_type`, session title on resume/fork, or an explicit `ROLE: orchestrator` / `ROLE: lead <slug>` line. `ROLE: none` disables the role. A new fork declared only by ROLE must declare again. State lives under `$AGENT_SKILLS_STATE/roles/`; no terminal-handle inference is used. Declared sessions receive role guidance at start and a reminder each prompt. On SessionStart after a compaction, that guidance also carries the "Core rules" list from the top of orchestrate's SKILL.md, read verbatim, with delegation first: the skill is too large to come back with the compaction's re-injection, and a line asking to reload it did not get it reloaded. The hook does not block or run external commands. When the orchestrator's session name (`session_title`) is not `orchestrator`, the SessionStart guidance ends with a line asking the human to run `/rename orchestrator` and telling the agent to rename its own Orca tab (`orca terminal rename`).
 
 ### Closing decisions answered in the terminal
@@ -577,7 +508,7 @@ Of pstack's 58 skills (24 principles and 34 others), we took all 24 principles a
 
 - **Taken almost unchanged:** the 24 principles, the review and exploration prompts, the design red flags, and the feature map example.
   - In pstack the principles were 24 separate skills; here they are bundled as reference files of a single `principles` skill. The index (`principles/SKILL.md`) was written fresh here.
-- **Taken with changes:** architect, arena, blast-radius, figure-it-out, how, why, interrogate, recall, reflect, show-me-your-work, swarm, tdd, teach, create-verification-skill, maintain-verification-skill. Four changes apply to all of them.
+- **Taken with changes:** architect, arena, blast-radius, how, why, interrogate, reflect, show-me-your-work, tdd, create-verification-skill, maintain-verification-skill. Four changes apply to all of them.
   - The model can invoke them on its own.
   - Cursor-specific pieces were replaced with their Claude Code equivalents: paths `.cursor/` → `.claude/`, workers `generalPurpose`/cloud → `Agent`/Orca workers, transcripts `agent-transcripts` → `~/.claude/projects`.
   - The model panel uses available independent reviewers.
@@ -607,11 +538,11 @@ Of pstack's 58 skills (24 principles and 34 others), we took all 24 principles a
 - **Running projects:** `orchestrate`'s `orch` ledger, the landing gate and exclusive lane, human-gate, the main guardian, the QA lead, and the `orch-dash` dashboard. The shape follows pstack's playbooks, but it was built fresh on top of Orca Runs and GitHub stacks.
 - **Measurement and adapters:** `measure-delivery`, `use-tracker`, `use-notes`.
 - **Machine upkeep:** `reap-resources`, `tune-automode`, `skills-config`, `setup-pc`.
-- **Hooks:** permission decisions (`guard.py`), re-orienting the orchestrator and leads (`reorient.py`), offering setup on a PC that was never set up (`onboard.py`), recording permission prompts for the dashboard to answer (`permission.py`), closing decisions answered in the terminal (`decision.py`), completion claim checks (`claim_check.py`), a load check before a heavy start (`pressure_gate.py`), and prose checks (`prose_check.py`).
+- **Hooks:** permission decisions (`guard.py`), re-orienting the orchestrator and leads (`reorient.py`), recording permission prompts for the dashboard to answer (`permission.py`), closing decisions answered in the terminal (`decision.py`), completion claim checks (`claim_check.py`), a load check before a heavy start (`pressure_gate.py`), and prose checks (`prose_check.py`).
 
 ### Upstream sync status
 - **Last sync:** 2026-10-26, from `b42effe` (0.15.3) to `99b609a` (0.15.32). Upstream added 74 commits to pstack in between.
 - **What came in:** Mostly commits that cut instructions (#538, #571, #634). Files taken verbatim now match upstream. Adapted files took the tighter wording and the new rules through a three-way merge: a `start` row per run in show-me-your-work, "ready means usable" and the limits of proving in a stand-in for create-verification-skill, "the next contributor is an agent" in architect, and arena candidates recording the alternatives they rejected. The new Explain the Number principle and its measurement checklist went into `principles`.
 - **Five principles that shrank:** encode-lessons-in-structure, laziness-protocol, guard-the-context-window, exhaust-the-design-space and migrate-callers-then-delete-legacy-apis are down to a few lines, because upstream cut sections the agent follows without the text (#571, #634). Verbatim files follow upstream byte for byte by sync policy, so we took them as they are. Each file's frontmatter description still says when to apply it, and is read along with the file. reflect's compression stayed out because reflect is adapted and the merge overwrote this repo's section structure.
 - **What stayed out:** Cursor model-rule lines (`pstack-models.mdc`, model slugs, `generalPurpose`, `readonly`), the line that sets subagent effort per poteto-mode (#613), and the restructured reflect body. reflect keeps this repo's modes. Upstream changes behind derived files (the PR body sections in opening-a-pr, the landing order in shipping) were not taken.
-- **Next sync:** Start with `python3 scripts/pstack-sync.py` (dry run). Most adapted files conflict and are merged by hand. Cursor lines also slip into regions that merge cleanly, so read the denylist column and the whole diff.
+- **Next sync:** The sync script is gone. A human reads the upstream diff and merges it by hand. Cursor lines can slip into regions that merge cleanly, so read the whole diff.

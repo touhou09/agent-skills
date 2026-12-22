@@ -1,7 +1,7 @@
-<!-- translated-from: 1f4f445274b668840c10e8fd0cb4893958eb59d0 -->
+<!-- translated-from: d0504930e931c5e93c2dccc4f028e124b1374296 -->
 # スキルカタログ
 
-`agent-skills` プラグインに入っているスキル41個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック8個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
+`agent-skills` プラグインに入っているスキル32個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック7個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
 
 既定値の変更と既存データの保持は[設定移行ガイド](configuration-migration.md)を参照してください。ノート・台帳・個人フォルダーには明示的な設定が必要で、レポートの既定タイムゾーンは UTC です。
 
@@ -21,9 +21,7 @@
               tune-automode（分類器の拒否を最小の autoMode ルールに。適用はユーザー）
               skills-config（agent-skills.json のキー・permissions.allow の変更：emit → 人の --apply）
               setup-pc（新しい PC の設定・更新：dry run の diff → ユーザーの --apply 1 行）
-チャット      watch-mentions（公開チャンネルのメンション・名前への言及・参加スレッドの新しい返信を、
-              オーケストレーターかリードに1通で）
-どこでも      record-progress（いつ何を残すか）→ use-tracker（チケット）· use-notes（ノート）
+どこでも      use-tracker（チケット）· use-notes（ノート）
               · pstack スキル（設計・レビュー・検証・振り返り）
 ```
 
@@ -32,12 +30,9 @@ PR を受け持つスキルとマージする主体:
 | スキル | 受け持つ PR | マージ |
 |---|---|---|
 | deliver-ticket | このセッションが作業中の自分の PR: 作成、レビュー対応、マージ、リリース | セッションが §5 どおり（`gh pr merge`、スタックは merge-async） |
-| watch-prs | 定期の回が集めた待ち PR: 自分を指名したレビュー依頼、レビュー待ちの自分の PR（依頼・リマインド）、マージ準備ができた自分の PR | `merge_repos` のゲートをすべて通った自分の PR だけ |
 | orchestrate | プログラムのワーカーの PR | `orch land`、または人が承認した plain merge |
-| handoff-ticket · record-progress | PR を作らない。次のカードを決めるか、オープン・レビュー・マージを記録する | しない |
+| handoff-ticket | PR を作らない。次のカードを決める | しない |
 
-- deliver-ticket ↔ watch-prs: 生きている worktree にブランチがチェックアウトされた PR はそのセッションがマージする。watch-prs は飛ばす。
-- orchestrate ↔ watch-prs: プログラム台帳にある PR は `orch land` がマージする。watch-prs は止まったプログラムの PR もマージせず、リマインドだけ送る。台帳に `stale_days` のあいだ記録がないプログラムは放棄されたとみなし、その PR は再び watch-prs のリマインド・マージの対象になる。
 - orchestrate ↔ deliver-ticket: ワーカーは deliver-ticket で働くが、マージは §5 ではなく `orch land`。
 - handoff-ticket の「머지하고 다음 진행해줘」（マージして次へ）: マージは deliver-ticket、handoff-ticket はその後に次のカードを開くだけ。
 
@@ -60,7 +55,7 @@ PR を受け持つスキルとマージする主体:
 ### deliver-ticket (旧名 `ship-pr`)
 - **使う場面:** 複数のファイルを直す前から完了まで使います。PR の作成・更新・マージ（「pr 작성까지」（PR 作成まで）、「머지까지 진행해줘」（マージまで進めて））、リリース、レビューコメントへの対応、独立レビュー、「동작확인」（動作確認）、「내가 확인할 거 있어?」（自分が確認すべきことはある?）、「이 티켓 끝내줘」（このチケットを終わらせて）、stack の作業もここに入ります。
 - **内容:**
-  - **計画:** plan mode には入らず、承認も待ちません。チケットには計画コメントを一つだけ残し（変わったら直します）、進捗は worklog に、結果は完了コメントに書きます。作業の形に応じてスキルを呼びます。大きなマイグレーションや多段階の変更は `figure-it-out`、戻しにくい設計判断は `architect`（→ `arena`）、見慣れないコードは `how`、理由の分からないコードは `why` です。
+  - **計画:** plan mode には入らず、承認も待ちません。チケットには計画コメントを一つだけ残し（変わったら直します）、進捗は worklog に、結果は完了コメントに書きます。作業の形に応じてスキルを呼びます。大きなマイグレーションや多段階の変更は最初の修正の前に段階と完了条件を書き、`show-me-your-work` で決定を残します。戻しにくい設計判断は `architect`（→ `arena`）、見慣れないコードは `how`、理由の分からないコードは `why` です。
   - **実装:** worktree のブランチでだけ行います。些細でないロジックは、実行できるテストなしにはコミットしません。バグは失敗する再現テストから書きます。範囲外で見つけたものは、この diff で直すか、完了条件に照らして NOW（follow-up チケット）・LATER（`⏸️ 보류`（保留）に1行）・DROP（理由を1行）に分けます。プログラムの中ではチケットを作らず、worker_done に分類の提案を書きます。
   - **証拠のルール:**
     - デプロイする行にはすべて実行時の証拠が必要で、否定された仮説から生まれた変更は元に戻します。
@@ -84,7 +79,7 @@ PR を受け持つスキルとマージする主体:
     - 単独のカード: ユーザーが保留にしていなければ、自分で squash マージします。
     - 完了コメントを残したら、同じターンのうちに `handoff-ticket` へ移ります。
 - **同梱:** `scripts/sticky-comment.sh`（PR のテスト結果コメントを一つに保つ）。本文には何をデプロイするかを決めるルールだけを置き、手順は references に分けました。`evidence.md`（バグ・リファクタリング・既存の修正の手順）、`independent-review.md`（独立レビューの手順）、`pull-request.md`（PR 本文の節と stack）、`review-loop.md`（PR を開いてから ready までのループ、他の人がマージするときの見守り）、`review-bot-triage.md`（レビュースレッドを fix / dismiss / ask に分ける基準。CodeRabbit、Copilot、人のレビューに使います）。
-- **関連:** `figure-it-out`、`architect`、`how`、`why`、`tdd`、`prune-comments`、`interrogate` の判定の枠組み、`write-plainly`、`blast-radius`、`write-ticket`、`use-tracker`、`use-notes`、`orchestrate`（`orch land`、`orch heavy`）、`handoff-ticket`。
+- **関連:** `architect`、`how`、`why`、`tdd`、`prune-comments`、`interrogate` の判定の枠組み、`write-plainly`、`blast-radius`、`write-ticket`、`use-tracker`、`use-notes`、`orchestrate`（`orch land`、`orch heavy`）、`handoff-ticket`。
 
 ### ui-review
 - **いつ:** 試作・画面・UI を変える PR を人に見せる前（「UI 리뷰해줘」（UI をレビューして）、「시안 점검해줘」（試作を点検して）、「화면 밸런스 봐줘」（画面のバランスを見て））。人が UI の問題を指摘したあとは、直してから規則を足します。スクリーンショットを撮って載せるのは `deliver-ticket` の visual-evidence です。
@@ -123,9 +118,6 @@ PR を受け持つスキルとマージする主体:
   - ブリーフに `CLOSE` 行があるカード（`dispatch-card`、オーケストレーターかリードが `worktree create` で立ち上げたカード）も、完了条件を満たしたら同じターンで自分で閉じます。後片付けを親セッションに任せません。
   - 終える前に、このセッションが起動したバックグラウンドのサブエージェント、作った git worktree、立ち上げた子カードを確認します。
   - 報告を先に書き、終了コマンドを最後のツール呼び出しとして実行します。
-
-### record-progress
-許可されたワークフローの範囲で、検証済みの節目を設定したトラッカーやノートに記録します。状態と判断の理由を分け、後続作業を分類し、重複書き込みや無断のチャット投稿を避けます。
 
 ## プロジェクト1件（Orca ワーカー複数）
 
@@ -168,7 +160,7 @@ PR を受け持つスキルとマージする主体:
     - `mailbox_guard.py`: 古いインストールから hook へ移行するための shim。
     - テストファイル。
   - `assets/dashboard/`: ダッシュボードの画面。
-- **関連:** ワーカーは `deliver-ticket` に従います。`use-tracker`、`use-notes`、`create-verification-skill`、`show-me-your-work`、`swarm`、`measure-delivery`、`reap-resources`、`reflect`、`end-session` を利用します。
+- **関連:** ワーカーは `deliver-ticket` に従います。`use-tracker`、`use-notes`、`create-verification-skill`、`show-me-your-work`、`measure-delivery`、`reap-resources`、`reflect`、`end-session` を利用します。
 
 ### measure-delivery
 - **使う場面:** 「성과 측정」（成果の測定）、フォローアップチケットが増えたか減ったか、手戻り、トークンのコストを尋ねられたとき。`orchestrate` の Close の段階でも呼ばれます。
@@ -228,18 +220,10 @@ PR を受け持つスキルとマージする主体:
 
 ### setup-pc
 - **いつ:** agent-skills を別の PC に入れるとき、インストール済みの PC を最新にそろえるとき。「새 PC 세팅해줘」（新しい PC を設定して）、「다른 PC 에서도 똑같이 쓰게 해줘」（別の PC でも同じように使えるようにして）、「agent-skills 업데이트해줘」（agent-skills を更新して）、「플러그인 최신화」（プラグインを最新に）、"set up agent-skills on a new PC"、"update agent-skills"。
-- **新しい PC:** ユーザーはセッション内の `/plugin install`（インストール画面が応答言語・チェックアウトのパス・個人設定リポジトリを尋ねます）と新しいセッションを開くことだけをします。プラグインの SessionStart hook（`hooks/onboard.py`）が未設定の PC だと気づいてこのスキルを提案し、スキルがチェックアウトと個人設定リポジトリを clone してから、下の dry run と 1 行に進みます。設定ファイルを書かない手順（同期ジョブ、janitor・pressure-watch・watch-prs・watch-mentions の自動化、点検表）はスキルが `setup.py --actions-only` で実行し、guard hook が権限ダイアログを出します。設計は [zero-command-setup.md](zero-command-setup.md)。
+- **新しい PC:** ユーザーはセッション内の `/plugin install`（インストール画面が応答言語・チェックアウトのパス・個人設定リポジトリを尋ねます）と新しいセッションを開くことだけをします。ユーザーがこのスキルを呼ぶと、スキルがチェックアウトと個人設定リポジトリを clone してから、下の dry run と 1 行に進みます。設定ファイルを書かない手順（同期ジョブ、janitor・pressure-watch の自動化、点検表）はスキルが `setup.py --actions-only` で実行し、guard hook が権限ダイアログを出します。設計は [zero-command-setup.md](zero-command-setup.md)。
 - **内容:** 入口はチェックアウトの `scripts/setup.py` です。スキルが言語と Orca Run に結び付けるかどうかを尋ね、dry run で設定ファイルごとの diff を見せてから、ユーザーが打つ `! python3 -I … --apply <ハッシュ>` の 1 行を渡します。その 1 行がバックアップ、足りない値だけを足す冪等なマージ（既存の値は上書きしない。有効なマーケットプレイス版を無効にすることだけが例外）、原子的な置き換え、読み直しての確認、ファイルごとの戻し行の出力を行い、続いて launchd の同期ジョブ・同期・既定でオンの定期自動化を有効にし、`scripts/setup_check.py check` の表を出します。入れる値はリポジトリの推奨デフォルト（`scripts/recommended-settings.json`: チェックアウトの読み込み、`language`・`outputStyle`・既定の permission mode、一般化した autoMode ルール一式、参照系とダッシュボードサーバーだけを入れた `permissions.allow` 一式、`agent-skills.json` の最小限のキー）と、個人設定リポジトリの `agent-skills.json` とトラッカーのサイト規則だけです。社内名リスト・個人の指示・エージェント・autoMode ルールは移しません。一度提案した項目は記録し、ユーザーが消したルールは再提案しません。更新モードは `--update` です（dry run は fetch もせずに新しく増えた推奨値だけを見せ、`--apply` の行が fast-forward したあと計画を照らし合わせ直します）。推奨ルールと同じラベル（最初のコロンより前）で本文が古い autoMode ルールは重複して足さず `drifted` と報告し、`--replace-drifted [ラベル ...]` がその置き換えだけを計画します。出力の 1 行目が対象の settings.json で、`--settings` で別のファイルを選べます。元の PC で `export` した基準ファイルと比べる `check --baseline` は任意です。スキルは設定ファイルをどのツールでも書かず、`--apply` も実行しません。
 - **同梱:** `scripts/setup_check.py`、テスト。リポジトリの `scripts/setup.py`、`scripts/recommended-settings.json`、`scripts/test_setup.py`。
 - **関係:** 適用後に止められた行動ひとつは `tune-automode`、一式の外のユーザーの `permissions.allow`・`agent-skills.json` のキーは `skills-config`、hooks は `update-config`、定期自動化の中身は `reap-resources`、動いているセッションの reload は `skills-sync broadcast` が担当します。チェックアウトの読み込みだけを行う `bootstrap.py` はそのまま残り、`setup.py` がその launchd ジョブを書き直します。
-
-## チャットとレビュー
-
-### watch-prs
-設定したリポジトリで個人へのレビュー依頼と自分の PR のレビュー待ちを集め、head ごとの台帳で重複を防ぎます。通知・リマインダー・自動マージ・bot 承認には設定とユーザー権限が必要です。プログラムの PR は `orchestrate` が担当します。
-
-### watch-mentions
-依頼された場合に、設定済みの公開チャンネルのメンションと返信を監視します。台帳で通知の重複を避け、作業提案をオーケストレーターかリードへ渡します。無関係な非公開会話へのアクセスは許可しません。
 
 ## アダプター
 
@@ -269,21 +253,7 @@ PR を受け持つスキルとマージする主体:
 ## 文章
 
 ### brief
-進行中・他の人の待ち・判断事項・オーナーが今やること・保留を、根拠とともに報告します。レポートは要求時も定期も `orch brief render --commit`（定期は `--periodic`、Telegram は `--telegram`）の出力を手を加えずにそのまま送り、間違った行は記録（`orch board set`、`orch stage set`）を直してから描き直します。行は board だけでなく、生きている Orca のカード・リード・Run、カードの REPORT 行が指す報告ファイル、GitHub の PR の状態から毎回作り直します。各行のセッション列は、その行を担うセッションが作業中（`작업 중`）・停止（`멈춤`）・なし（`세션 없음`）のどれかを、端末ハンドルではなく Orca の worktree でつないで示します。人を待つ行は、オーナーが解くもの（🙋）と他の人のレビュー・返事待ち（⏳）に分かれます。段階表は1行のリンクで `stage` スキルを、予定（📅）・保留キュー（⏸️）の件数は1行で `todo` スキルとダッシュボードを指します。モデルが渡すのは判断だけで、見出しの一文・推奨付きの判断事項・Insight・定期の回で飛ばした行動です。手で書くのは、レンダラーが失敗したときと、一つのセッションが自分の作業一つを報告するとき（`end-session` §6、`references/hand-format.md`）だけです。
-
-### stage
-- **いつ:** 「단계표 보여줘」（段階表を見せて）、`/agent-skills:stage`。`brief` は段階表を1行のリンクでしか見せないので、表そのものが必要なときに呼びます。
-- **内容:**
-  - `orch stage show [--program P] [--telegram] [--all]` の出力をそのまま送ります。すべて終わったか7日（`stage_idle_d`）変わっていない行は畳んで件数だけを書き、`--all` ならすべて見せます。78列に収めるために長い名前・PR キーだけを `…[n]` で切り、段階の欄だけで78列を超えるならそのまま出力して 1 で終わります。
-  - 段階表（作業 / PR マージ / dev 確認 / prod 確認）は、ダッシュボードの fleet tick が1分ごとに作ります。7日以内に ledger が動いたプログラムごとに、predicate の項目と Run のワーカーカード一つにつき1行です。マージの欄はマージ sha があるときだけ埋め、dev・prod の欄は空けておきます。人やエージェントが確認した欄は `orch stage set <プログラム>/<項目>` で上書きし、その値が生成された値に勝ちます。ダッシュボードでは Stages 画面です。有効なプログラムなのに行がない、または `board.stage_warn_h`（既定は6）時間更新されていなければ、reorient フックがプロンプトごとに1行警告します。
-- **関係:** `brief` の段階表の行が指す先です。記録の規則は `orchestrate` の `references/dashboard.md` の「The stage table」にあります。
-
-### todo
-- **いつ:** 「할 일 보여줘」（予定を見せて）、「보류 큐 보여줘」（保留キューを見せて）、`/agent-skills:todo`。`brief` は予定と保留キューを1行で数えるだけなので、一覧が必要なときに呼びます。
-- **内容:**
-  - `orch board todo list [--telegram]` の出力をそのまま送ります。表は二つです。予定の表（状態 ⏰ 到来 / 📅 待ち · いつ · やること · 担当）は到来したものが先、次に日付順、日付のないものは入れた順です。保留キューの表（# · やること · 次に着手する条件 · 担当）は順番どおりで、先頭に ▶（次に着手）が付きます。番号は閉じた項目を除いた1からの順番で、`later move`・`later drop`・`todo from-later` が受け取る番号と同じです。表の見出しの件数は brief の1行と同じ基準です。78列に収めるために長い欄だけを `…[n]` で切り、原文を表の下に置きます。Telegram では表を使わず行で書きます。
-  - 追加と完了: 予定は `orch board todo add <作業> (--due D | --after C) --who W`、閉じるのは `orch board done do:<k>`、保留の項目を予定に変えるのは `todo from-later <n> --who W` です。保留は `orch board later add <作業> --trigger <次に着手する条件> [--who W] [--at N]`、順番の移動は `later move <n> --to N` です。
-- **関係:** `brief` の予定・保留キューの行が指す先です。ダッシュボードでは To-do ページです。
+進行中・他の人の待ち・判断事項・オーナーが今やること・保留を、根拠とともに報告します。レポートは要求時も定期も `orch brief render --commit`（定期は `--periodic`、Telegram は `--telegram`）の出力を手を加えずにそのまま送り、間違った行は記録（`orch board set`、`orch stage set`）を直してから描き直します。行は board だけでなく、生きている Orca のカード・リード・Run、カードの REPORT 行が指す報告ファイル、GitHub の PR の状態から毎回作り直します。各行のセッション列は、その行を担うセッションが作業中（`작업 중`）・停止（`멈춤`）・なし（`세션 없음`）のどれかを、端末ハンドルではなく Orca の worktree でつないで示します。人を待つ行は、オーナーが解くもの（🙋）と他の人のレビュー・返事待ち（⏳）に分かれます。段階表は1行のリンクで `orch stage show` を、予定（📅）・保留キュー（⏸️）の件数は1行で `orch board todo list` とダッシュボードを指します。モデルが渡すのは判断だけで、見出しの一文・推奨付きの判断事項・Insight・定期の回で飛ばした行動です。手で書くのは、レンダラーが失敗したときと、一つのセッションが自分の作業一つを報告するとき（`end-session` §6、`references/hand-format.md`）だけです。
 
 ### map-features
 - **いつ:** 製品がいま何をするかを人が読む地図が必要なとき。PRD、ロードマップ、オンボーディング、現況ドキュメント。「feature map 만들어줘」（feature map を作って）、「기능 지도 그려줘」（機能地図を描いて）、「지금 뭐가 구현돼 있는지 정리해줘」（いま何が実装されているか整理して）。verify スキルが機能を動かすための地図は `create-verification-skill`、1つのサブシステムの動きは `how` です。
@@ -340,7 +310,6 @@ PR を受け持つスキルとマージする主体:
   - すべての候補を最後まで読み、基準ごとに採点してベース案を選びます。残りの候補の優れた点を一つか二つ、手で接ぎ木します。
   - 候補が同じ形に収まればそのまま使い、大きく割れたら課題の定義からやり直します。
   - 成果物一つと、ベース案・接ぎ木したもの・捨てたもの・検証結果を書いた短いまとめのノートを返します。
-- **swarm との違い:** swarm は仕事を分けて調べ、レポートを返します。arena は同じ仕事を競わせて、成果物を一つ作ります。
 
 ### blast-radius
 - **使う場面:** 「이거 바꾸면 뭐가 깨져?」（これを変えたら何が壊れる?）、小さいけれど信用しにくい diff。
@@ -350,16 +319,6 @@ PR を受け持つスキルとマージする主体:
   - 変わるコードの PR とコミットは、`why` の手順で引いてきます。
   - 大きな変更は独立レビューアーで相互に確認します。
   - 結果は、何をするか、安全の根拠、リスク、確認したこと、マージ前に確認すべきこと、にまとめます。
-
-### figure-it-out
-- **使う場面:** `/figure-it-out`、「알아서 설계해서 진행해줘」（自分で設計して進めて）、「큰 마이그레이션」（大きなマイグレーション）、「자리 비운 동안 끝내줘」（席を外している間に終わらせて）、合う手順が別にない、大きく多段階の仕事。`deliver-ticket` の計画の段階が呼びます。複数のチケットを並列のカードで回す仕事は `orchestrate` です。
-- **内容:** コードより先に、仕事の順序を設計します。
-  1. **Frame:** 完了条件を反証可能な文で書き、範囲を数で表し、リスクに合わせて厳しさを決めます。枠組みはチケットの計画コメントか worklog に書き、元に戻せる仕事は待ちません。元に戻せない段階だけ、その場で一度承認を取ります。
-  2. **Design:** 別々に着地できる単位に分け、いちばん分かっていないものから手を付けます。変わる前の値を押さえておく検証の仕組みを先に作ります。戻しにくい設計は `architect`（→ `arena`）で決めます。並列にするのは境界が分かれるところだけで、ワーカーごとに worktree を与えます。
-  3. **Loop:** 単位ごとに、仮説、最小の変更、実際の成果物での測定、そして維持か巻き戻し。委任した仕事は、成果物を直接読むか独立レビューアーが判定します。判定は VERIFIED / NOT VERIFIED / INCONCLUSIVE。
-  4. **Trail:** `show-me-your-work` で決定の記録を残し、ふつうはコミットして PR で読めるようにします。
-  5. **Verify:** 全体を Frame の完了条件に照らして実際の製品で確かめ、繰り返された修正はチェックやスクリプトとして固めます。
-- **deliver-ticket との関係:** 単位ごとのレビュー、コミット、push は `deliver-ticket` のルールに従います。
 
 ### how
 - **使う場面:** 「X는 어떻게 동작해?」（X はどう動くの?）、「이건 어디에 둬야 해?」（これはどこに置くべき?）、自分も上流の報告もまだ読んでいないサブシステムを直す前。
@@ -394,16 +353,6 @@ PR を受け持つスキルとマージする主体:
 - **内容:** 原則25個の索引です（Core、Architecture、Verification、Delegation、Meta）。Delegation にはこのリポジトリが足した一行 Stay Answerable（`orchestrate` の即答の原則）があります。適用する原則は leaf ファイルを最後まで読みます。例: 根本原因を直す、振る舞いをテストする、足す前に削る、人を待たない。
 - **同梱:** `references/principle-*.md` 25個と、測定のチェックリスト `references/benchmark-checklist.md`。
 
-### recall
-- **使う場面:** 「어디까지 했지」（どこまでやったっけ）、「X 작업 어디까지 했더라」（X の作業はどこまでだったっけ）、「최근 작업 정리해줘」（最近の作業をまとめて）、「이번 주에 뭐 했지」（今週は何をしたっけ）、'catch me up'。前のセッションが手を付けた仕事を始めたり、続けたりする前。
-- **内容:**
-  - 範囲（期間は既定で7日、テーマ、リポジトリ）を先に決めて伝えます。他のリポジトリのセッションについては尋ねず、読みもしません。
-  - 過去のセッションは `~/.claude/projects/<エンコードしたパス>/` で探します。Orca のカードは worktree ごとにパスが違うので、main の checkout、`git worktree list`、すでに削除したカード（同じ親フォルダ）をすべて見ます。`orca search` の索引がオンなら、それを先に使います。索引は Orca アプリの Settings → Agent Session Search → Search inside sessions にある、このコンピューター用のスイッチでしかオンにできません（CLI はありません）。オフなら grep で探し、答えの最後にこの設定を一行で知らせます。
-  - セッションが多いときは haiku のサブエージェントが分担して読み、セッションごとに目標、決定、残りの作業、詰まった点、成果物を返します。原文はサブエージェントの中にとどめます。
-  - テーマが機能・ファイル・バグを指すなら、`why` の出典調査、worklog（`use-notes`）、チケット（`use-tracker`）も合わせて見ます。巻き戻した修正や、繰り返し報告される症状はここから出てきます。
-  - PR・ブランチ・チケット・カードの今の状態は、`git`、`gh`、トラッカー、`orca worktree list` で確かめます。
-  - 答えは、短い要約、スレッドごとの状態タグ（`[merged #N]`、`[open PR #N]`、`[in flight <branch>]` など）、繰り返された問題、次にやること一つです。
-
 ### reflect
 - **使う場面:** 「reflect」、「스킬에 반영해줘」（スキルに反映して）、「스킬이 왜 안 떴어」（スキルはなぜ発動しなかったの?）、「이 세션 돌아보고 스킬 개선해줘」（このセッションを振り返ってスキルを改善して）、「개선 이력 보여줘」（改善の履歴を見せて）。`orchestrate` の Close からはプログラムモードで、人が作業の進め方を直したセッションなら `end-session` からセッションモードで、自動的に呼ばれます。
 - **内容:**
@@ -423,22 +372,6 @@ PR を受け持つスキルとマージする主体:
   - 終わったら transcript と照らし合わせて監査します。
   - 独立レビューアーが相互にレビューし、応答の最後に誰がレビューしたかを書きます。
 - **同梱:** `scripts/log.sh`（行の追加）、`references/decision-log-template.tsv`。
-
-### swarm
-- **使う場面:** `/swarm`、「병렬로 훑어줘」（並列でざっと見て）、「나눠서 동시에 확인해줘」（分けて同時に確認して）、広く分担して調べる仕事や、先に結果を出した方を決める競争。競わせて成果物一つにまとめる仕事は `arena`、複数のチケットを並列に着地させる仕事は `orchestrate` です。
-- **内容:**
-  - 完了条件と形（分担、競争、混合）を先に決めます。競争は、先に通った方（first pass）か全体の順位（rank all）で決めます。
-  - ワーカーは `Agent`（worktree で隔離、バックグラウンド）で立ち上げ、長く回る仕事は Orca のワーカーで立ち上げます。Orca ワーカーの `--base-branch` は、new-top-level・new-child の配置でだけ受け付けます。
-  - ワーカーは PASS / ISSUES / BLOCKED で報告します。コミットと方法が抜けた報告は、一度だけやり直させます。
-  - 結果を表一つにまとめます。
-
-### teach
-- **使う場面:** 'teach me this'、「이거 제대로 이해하고 싶어」（これをちゃんと理解したい）、「이 변경 이해시켜줘」（この変更を理解させて）、「처음 보는데 이 구조 설명해줘」（初めて見るのでこの構造を説明して）。一つの動作についての質問は `how`、理由の質問は `why`。
-- **内容:**
-  - なぜ尋ねているのか（変えたいのか、レビューするのか、初めてなのか）に合わせて持ち帰るべき点をいくつか決め、`how` と `why` を並列に呼んで一つの説明に編み上げます。`why` の確信度の表現はそのまま残します。
-  - 一般的な定義から話し、今のコードにつなげます。いちばん小さく完結した答えを先に出し、聞かれたらさらに掘り下げます。
-  - 動く部分が3つ以上なら、図を一枚ずつ足しながら描きます（mermaid、ASCII）。
-  - 文章は `write-plainly` に従い、ユーザーの言語で書きます。
 
 ### tdd
 - **使う場面:** 安いローカルテストの対象があるバグを直すとき、または TDD・失敗するテスト・回帰テストを求められたとき。
@@ -537,8 +470,6 @@ PR を受け持つスキルとマージする主体:
 許可を出すのは、シェルの演算子、リダイレクト、置換、変数を含まない単一のコマンドだけです。変数は `$ORCA_TERMINAL_HANDLE` だけが例外です。コマンド名のすぐ後にサブコマンドが来る必要があり、フラグが先に来たら判定しません。判定しなかった呼び出しは、ふだんの権限の流れ（auto mode の分類器、ユーザーのルール）に乗ります。
 
 ### オーケストレーター・リードの再確認
-`hooks/onboard.py`（SessionStart `startup|clear`）。このプロファイルのユーザー設定（`env.CLAUDE_CODE_PLUGIN_DIRS`。Orca のプロファイルごとに別々に見ます）もセッションの同じ環境変数もチェックアウトを読み込んでいないときだけ、インストール画面の値とともに `setup-pc` を提案するよう促す段落を入れます。`-p` セッション（`CLAUDE_CODE_ENTRYPOINT` が `sdk-cli`）には入れません。Agent SDK のセッション（`sdk-ts`・`sdk-py`）は人が入力する GUI かもしれないので入れ、最初の依頼がブリーフや自動化のプロンプトなら無視するよう段落に書いてあります。URL の認証情報は消してから入れます。人が断ればエージェントが `onboard.py --decline` を実行し、そのプロファイルでは二度と尋ねません。`AGENT_SKILLS_ONBOARD=0` ですべて無効になります。
-
 `hooks/reorient.py` は SessionStart と UserPromptSubmit で宣言済みの役割だけを処理します。ホストの `agent_type`、resume/fork 時のセッション名、明示した `ROLE: orchestrator` / `ROLE: lead <slug>` を読みます。`ROLE: none` で無効化できます。ROLE だけで宣言したセッションの fork は再宣言が必要です。状態は `$AGENT_SKILLS_STATE/roles/` に置き、ターミナルの handle から推測しません。開始時に役割の案内、各プロンプトにリマインダーを加えます。compact 後の SessionStart では、orchestrate の SKILL.md 冒頭にある「Core rules」の一覧（最初の項目は委任）をそのまま読んで案内に添えます。スキルが大きく compaction の再注入では戻らず、「再ロードせよ」という一文だけではロードされなかったためです。操作を止めず外部コマンドも実行しません。オーケストレーターのセッション名（`session_title`）が `orchestrator` でなければ、SessionStart の案内の最後に、人に `/rename orchestrator` を頼み自分の Orca タブの名前を変える（`orca terminal rename`）よう促す行を付けます。
 
 ### ターミナルで答えた決定のクローズ
@@ -578,7 +509,7 @@ pstack のスキル58個（原則24個と、その他34個）のうち、原則2
 
 - **ほぼそのまま持ってきたもの:** 原則24個、レビュー・探索のプロンプト、設計の red flag、機能マップの例。
   - 原則は pstack では24個のスキルに分かれていましたが、ここでは `principles` スキル一つの参照ファイルにまとめました。索引（`principles/SKILL.md`）はここで新しく書きました。
-- **直して持ってきたもの:** architect、arena、blast-radius、figure-it-out、how、why、interrogate、recall、reflect、show-me-your-work、swarm、tdd、teach、create-verification-skill、maintain-verification-skill。共通して行ったことは4つです。
+- **直して持ってきたもの:** architect、arena、blast-radius、how、why、interrogate、reflect、show-me-your-work、tdd、create-verification-skill、maintain-verification-skill。共通して行ったことは4つです。
   - モデルが自分で呼べるようにしました。
   - Cursor 専用の要素を、Claude Code での対応物に置き換えました。パスは `.cursor/` → `.claude/`、ワーカーは `generalPurpose`/クラウド → `Agent`/Orca ワーカー、transcript は `agent-transcripts` → `~/.claude/projects` です。
   - モデルのパネルを独立レビューアーにしました。
@@ -608,11 +539,11 @@ pstack のスキル58個（原則24個と、その他34個）のうち、原則2
 - **プロジェクト運営:** `orchestrate` の `orch` 台帳、着地ゲートと専有レーン、human-gate、main ガーディアン、QA リード、`orch-dash` ダッシュボード。形は pstack のプレイブックに倣いましたが、Orca の Run と GitHub stack の上で新しく作りました。
 - **測定とアダプター:** `measure-delivery`、`use-tracker`、`use-notes`。
 - **マシンの手入れ:** `reap-resources`、`tune-automode`、`skills-config`、`setup-pc`。
-- **フック:** 権限の判定（`guard.py`）、オーケストレーター・リードの再確認（`reorient.py`）、未設定の PC での設定の提案（`onboard.py`）、ダッシュボードから答える権限ダイアログの記録（`permission.py`）、ターミナルで答えた決定のクローズ（`decision.py`）、完了主張の検査（`claim_check.py`）、重い開始の前の負荷確認（`pressure_gate.py`）、文体の検査（`prose_check.py`）。
+- **フック:** 権限の判定（`guard.py`）、オーケストレーター・リードの再確認（`reorient.py`）、ダッシュボードから答える権限ダイアログの記録（`permission.py`）、ターミナルで答えた決定のクローズ（`decision.py`）、完了主張の検査（`claim_check.py`）、重い開始の前の負荷確認（`pressure_gate.py`）、文体の検査（`prose_check.py`）。
 
 ### upstream との同期状況
 - **最後の同期:** 2026-10-26、`b42effe`（0.15.3）から `99b609a`（0.15.32）へ。その間に upstream は pstack に74個のコミットを積みました。
 - **取り込んだもの:** ほとんどは指示を減らすコミット（#538、#571、#634）です。そのまま持ってきたファイルは upstream と同じにしました。直して持ってきたファイルには、3-way マージで短くなった文と新しいルールを取り込みました。新しいルールは、show-me-your-work の run ごとの `start` 行、create-verification-skill の「準備完了は使える状態」と代わりの環境で確かめたときの限界、architect の「次の貢献者はエージェント」という基準、arena の候補が退けた案を書くルールなどです。新しい原則 Explain the Number とその測定チェックリストを `principles` に加えました。
 - **大きく短くなった原則5つ:** encode-lessons-in-structure、laziness-protocol、guard-the-context-window、exhaust-the-design-space、migrate-callers-then-delete-legacy-apis は、upstream が文がなくてもエージェントが守る節を消したため（#571、#634）数行だけになりました。そのまま（verbatim）持ってくるファイルは upstream にバイト単位で合わせるのが同期の方針なので、手を加えずに取り込みました。いつ適用するかは同じファイルの frontmatter の description が今も示していて、ファイルと一緒に読まれます。reflect の圧縮を取り込まなかったのは、直して持ってきた（adapted）ファイルで、マージ結果がこのリポジトリの節の構成を上書きしたからです。
 - **取り込まなかったもの:** Cursor のモデルルールの行（`pstack-models.mdc`、モデルの slug、`generalPurpose`、`readonly`）、サブエージェントの effort を poteto-mode に合わせる行（#613）、reflect 本文の組み直し。reflect はこのリポジトリのモード構成のままです。移して書いた（derived）ファイルの元になった upstream の変更（opening-a-pr の PR 本文の節、shipping の着地順）は反映していません。
-- **次の同期:** `python3 scripts/pstack-sync.py`（dry-run）から始めます。直して持ってきたファイルはほとんど衝突するので手でマージします。衝突なくマージされた部分にも Cursor の行が混ざるので、denylist の結果と diff 全体を読みます。
+- **次の同期:** 同期スクリプトは削除しました。upstream の diff を人が読み、手でマージします。きれいにマージされた部分にも Cursor の行が混ざることがあるので、diff 全体を読みます。
