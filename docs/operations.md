@@ -15,15 +15,15 @@
 - Claude Code와 GitHub(`gh` 로그인).
 - 티켓 트래커: Linear 또는 Jira 어댑터(`use-tracker`). `tracker.adapter`가 없으면 Linear다.
 - 노트: Obsidian vault 또는 일반 Markdown 폴더(`use-notes`). 설정하지 않으면 노트를 쓰지 않고 멈추거나 묻는다([설정 전환 안내](configuration-migration.md)).
-- Orca: `orchestrate`, `handoff-ticket`, `dispatch-card`, Orca automation(`janitor`, `watch-prs`·`watch-mentions` 회차)이 쓴다. `deliver-ticket`은 Orca 카드 밖에서도 돈다. 스킬마다 Orca를 어디에 쓰는지는 [스킬 카탈로그](skills.md)의 그 스킬 절에 있다.
-- macOS: 동기화 작업과 `pressure-watch`·`preview-watch`·`share-server`·`reap-hard`는 launchd를 쓴다. Linux에서는 `setup.py`가 crontab 줄을 출력한다. 다른 OS의 대안은 [automation.md](automation.md#처음-설치할-때).
+- Orca: `orchestrate`, `handoff-ticket`, `dispatch-card`, Orca automation(`janitor` 회차)이 쓴다. `deliver-ticket`은 Orca 카드 밖에서도 돈다. 스킬마다 Orca를 어디에 쓰는지는 [스킬 카탈로그](skills.md)의 그 스킬 절에 있다.
+- macOS: 동기화 작업과 `pressure-watch`·`preview-watch`·`reap-hard`는 launchd를 쓴다. Linux에서는 `setup.py`가 crontab 줄을 출력한다. 다른 OS의 대안은 [automation.md](automation.md#처음-설치할-때).
 - 독립 리뷰와 브라우저 검증은 사용 가능한 리뷰어와 브라우저 자동화 도구로 한다. 특정 모델이나 별도 모델 플러그인은 필요하지 않다.
 
 ## 설치 보충
 
 **확인**: `setup.py --apply`가 끝에 낸 점검 표(또는 `python3 skills/setup-pc/scripts/setup_check.py check`)에 `missing`·`differs`·`warn`이 없고, 새 세션의 `claude plugin list`에 `agent-skills@inline`이 체크아웃 경로로 보이면 된다. `@inline`은 `CLAUDE_CODE_PLUGIN_DIRS`로 체크아웃을 직접 읽는다는 뜻이고, 이때 마켓플레이스 사본 `agent-skills@jeongjaesoon`은 `setup.py`가 꺼 둔다(둘 다 켜면 hook이 두 번 돈다).
 
-Orca가 프로필마다 `CLAUDE_CONFIG_DIR`을 따로 쓰면 프로필마다 설치 절차를 한 번씩 한다. 설정 제안을 거절하면 그 프로필에서는 다시 묻지 않고(`onboard.py --decline`), 모든 프로필에서 끄려면 `AGENT_SKILLS_ONBOARD=0`.
+Orca가 프로필마다 `CLAUDE_CONFIG_DIR`을 따로 쓰면 프로필마다 설치 절차를 한 번씩 한다.
 
 적용 전부터 떠 있던 세션에서 `/reload-plugins`를 치면 마켓플레이스 사본만 빠지고 체크아웃은 붙지 않아, 재시작할 때까지 agent-skills가 통째로 없다. 체크아웃 로드와 동기화만 원하면 `scripts/bootstrap.py`(dry run, `--write`)를 쓴다. 근거는 [platform.md](platform.md) §5.
 
@@ -45,7 +45,7 @@ claude plugin install agent-skills@jeongjaesoon
 ```bash
 skills-sync setup                        # 목록: 이름, 지금 상태, 기본값, 하는 일
 skills-sync setup apply                  # 기본 on 중 한 번도 설정하지 않은 것만 켠다(setup.py --apply 와 bootstrap --write 가 부른다)
-skills-sync setup enable preview-watch   # 하나 켜기
+skills-sync setup enable janitor         # 하나 켜기
 skills-sync setup disable janitor        # 하나 끄기. 어느 것이든 apply 를 다시 돌려도 꺼진 채로 남는다
 ```
 
@@ -53,17 +53,12 @@ skills-sync setup disable janitor        # 하나 끄기. 어느 것이든 apply
 |---|---|---|---|
 | `janitor` | on | Orca automation(Orca 필요) | 에이전트가 만든 끝난 리소스를 3시간마다 정리한다(#190 이전 등록은 30분 주기로 남으며 `skills-sync setup enable janitor`로 맞춘다). compose는 down까지만, `-v`·prune·볼륨/이미지 삭제는 하지 않는다 |
 | `janitor-load` | on | Orca automation(Orca 필요) | 30분마다 5분 load만 재고, CPU 수 이상이면 janitor와 같은 정리를 한 번 더 돈다(1시간 안에 돈 회차가 있거나 janitor가 꺼져 있으면 건너뜀) |
-| `preview-watch` | off | macOS LaunchAgent | loopback 웹페이지를 tailnet HTTPS로 자동 공개한다. tailscale CLI가 없으면 켜지 않는다 |
 | `pressure-watch` | on | macOS LaunchAgent | 3분마다 PC 사용량을 재고, 높으면 reap이 올린 안전한 대상만 정리해 알린다. 아무것도 종료하지 않는다([pressure.md](pressure.md)) |
-| `share-server` | off | macOS LaunchAgent | 공유 폴더를 127.0.0.1에서 Caddy로 읽기 전용 서빙한다. tailnet 공개는 하지 않는다([share-server.md](share-server.md)) |
-| `watch-prs` | on(`prs` 키가 있을 때) | Orca automation | `watch-prs` 스킬의 회차. 설정 키가 없으면 켜지 않는다 |
-| `watch-mentions` | on(`mentions` 키가 있을 때) | Orca automation | `watch-mentions` 스킬의 회차. 설정 키가 없으면 켜지 않는다 |
 
 켜고 끄는 세부 동작은 [automation.md](automation.md#처음-설치할-때).
 
 ## 선택 설정
 
-- `recall`이 지난 세션을 빨리 찾게 하려면 Orca 앱에서 Settings → Agent Session Search → Search inside sessions의 이 컴퓨터(Local Mac) 스위치를 켠다. CLI로는 켤 수 없고, 켜기 전에는 `recall`이 `~/.claude/projects`의 transcript를 grep한다. 켜졌는지는 `orca search --index-status`의 `enabled`로 확인한다.
 - macOS에서 메인 체크아웃에서 `orch-dash install-agent`를 한 번 실행하면 launchd가 대시보드를 로그인·크래시·코드 갱신 뒤에도 띄워 둔다(`uninstall-agent`로 제거). 자세한 동작은 `skills/orchestrate/references/dashboard.md`의 "Start it".
 
 ## 사용 시나리오
@@ -76,7 +71,7 @@ skills-sync setup disable janitor        # 하나 끄기. 어느 것이든 apply
 
 **2. 지금 어디까지 왔는지: 「현황 보고해줘」, 「브리핑해줘」 → `brief`**
 
-완료·진행·결정 필요·사람만 할 일로 나눈 짧은 보고가 나온다. 결정 필요에는 승인 범위 밖의 선택만 추천과 함께 올리고, 사람만 할 수 있는 행동은 따로 모은다. 지난 세션 맥락을 되살리는 「어디까지 했지」는 `recall`이다.
+완료·진행·결정 필요·사람만 할 일로 나눈 짧은 보고가 나온다. 결정 필요에는 승인 범위 밖의 선택만 추천과 함께 올리고, 사람만 할 수 있는 행동은 따로 모은다.
 
 **3. 프로젝트 하나를 여러 워커로: 「PM 겸 오케스트레이터로 끝까지」 → `orchestrate`**
 
@@ -85,10 +80,6 @@ skills-sync setup disable janitor        # 하나 끄기. 어느 것이든 apply
 **4. auto mode가 막았을 때: 「auto mode 가 막았어」, 「이거 허용되게 규칙 추가해줘」 → `tune-automode`**
 
 에이전트는 거부된 행동을 다른 형태로 다시 하지 않는다. 대신 그 행동 부류만 덮는 가장 작은 autoMode 규칙 초안과 적용 스크립트를 만들고, 사람이 diff를 보고 `! python3 -I <경로> --apply <spec 해시>`로 적용한다. 에이전트는 `settings.json`을 고치지 않는다.
-
-**5. 나를 기다리는 PR: 「리뷰 요청 온 PR 정리해줘」, 「내 PR 리뷰 리마인드」 → `watch-prs`**
-
-`agent-skills.json`에 `prs` 키가 있어야 돈다. 기본(`prs.kinds`가 `["review_request"]`)은 나를 직접 지명한 리뷰 요청만 우선순위대로 한 통으로 모은다. `prs.kinds`에 더한 것만 더 한다: `review_wait`는 리뷰를 기다리는 내 PR의 리마인드, `ready_to_merge`는 머지 허용 목록(`merge_repos`) 저장소의 내 PR 중 모든 게이트를 통과한 것의 머지, `ownergate`는 내 계정만 할 수 있는 봇 PR 승인을 링크·diff 요약·`!` 실행 줄과 함께 사람에게 넘기기다.
 
 ## 안전 경계
 
@@ -110,7 +101,6 @@ skills-sync setup disable janitor        # 하나 끄기. 어느 것이든 apply
 | `pressure_gate.py` | Bash 호출 전·후 | `orch heavy`·`docker compose up`·`orca worktree create`를 PC 사용량이 위험이거나, 경고인데 최근 15분 안에 정리 회차가 없으면 거부하고 정리·대기 방법을 알린다. 위험으로 거부한 명령은 대기열과 대시보드에 남기고, 같은 세션의 재시도 결과를 기록한다. 전체 테스트·E2E·headless Chrome은 `orch heavy` 밖이면 감싼 명령을 알려 주며 거부하고, 새 카드는 진행 중 에이전트 턴이 상한(`reap.pressure.active_turns_per_cpu`)에 닿으면 거부한다. `AGENT_SKILLS_PRESSURE_GATE=0`으로 끈다 |
 | `prose_check.py` | PR·커밋·Linear·Jira 저장 전 | 본문의 write-plainly 금지 패턴을 알린다. 막지 않는다 |
 | `claim_check.py` | 멈출 때(Stop, SubagentStop) | 코드를 고치고 아무것도 돌리지 않은 채 "고쳤다"고 하면 한 번 막는다. `AGENT_SKILLS_CLAIM_CHECK=0`으로 끈다 |
-| `onboard.py` | 세션 시작 | 설정되지 않은 PC에서 `setup-pc`를 제안한다. 거절하면 그 프로필에서는 다시 묻지 않고(`onboard.py --decline`), `AGENT_SKILLS_ONBOARD=0`으로 모두 끈다 |
 | `reorient.py` | 세션 시작, 프롬프트 | `--agent agent-skills:orchestrator`·`lead`나 `ROLE:` 줄로 선언한 세션에 다시 읽을 규칙과 매 프롬프트 한 줄을 넣는다 |
 | `decision.py` | 프롬프트 | 터미널에서 답한 대시보드 결정을 닫는다 |
 | `permission.py` | 권한 창 | 대시보드에서 답할 수 있게 권한 창을 기록한다. 결정은 내리지 않는다 |
@@ -134,18 +124,13 @@ hook마다의 판정 세부는 [skills.md](skills.md#hook).
 
 ```bash
 claude plugin eval <체크아웃> --ablation none --no-publish --trust-plugin --max-cost-usd 5   # 전체, 케이스마다 3회
-claude plugin eval <체크아웃> --case recall --runs 1 --ablation none --no-publish --trust-plugin
+claude plugin eval <체크아웃> --case brief --runs 1 --ablation none --no-publish --trust-plugin
 ```
 
 `--no-publish`를 빼면 claude.ai 계정에서는 보고서가 artifact로 게시된다. `--trust-plugin`은 터미널 없이 돌 때 첫 실행의 신뢰 확인을 대신한다. 결과는 `evals/results/`(git 제외)에 남는다.
 
 카탈로그 페이지는 `python3 scripts/catalog/build.py <out.html>`이 `docs/skills.md`와 번역본 `docs/skills.{en,ja}.md`로 만든다. 번역본 첫 줄의 `translated-from` 커밋 뒤에 `docs/skills.md`가 바뀌었으면 경고하고, 그 언어 하단에 원문보다 오래됐다고 표시한다. 안내서는 손으로 쓴 한 장짜리 `scripts/catalog/guide.html`이라, 스킬이 늘거나 흐름이 바뀌면 세 언어를 함께 고친다.
 
-명령은 `bin/`에 있다: `orch`(프로그램 원장과 착지 게이트), `orch-dash`(대시보드), `skills-sync`(동기화와 reload 브로드캐스트), `secure-fill`, 그리고 LaunchAgent 도구 `preview-watch`(열린 링크는 `preview-links`)·`share-server`·`reap-hard`(문서: [preview-watch](preview-watch.md), [share-server](share-server.md), [reap-hard](reap-hard.md)). 대시보드 페이지 구성은 `skills/orchestrate/references/dashboard.md`.
+명령은 `bin/`에 있다: `orch`(프로그램 원장과 착지 게이트), `orch-dash`(대시보드), `skills-sync`(동기화와 reload 브로드캐스트), `secure-fill`, 그리고 LaunchAgent 도구 `preview-watch`(열린 링크는 `preview-links`)·`reap-hard`(문서: [preview-watch](preview-watch.md), [reap-hard](reap-hard.md)). 대시보드 페이지 구성은 `skills/orchestrate/references/dashboard.md`.
 
-pstack upstream은 이렇게 따라간다. 출처와 수정 내용은 `vendor/pstack/NOTICE.md`, 고정 커밋은 `vendor/pstack/manifest.json`.
-
-```bash
-python3 scripts/pstack-sync.py            # upstream 변경 확인 (쓰지 않음)
-python3 scripts/pstack-sync.py --write    # 충돌이 없을 때만 반영하고 pin 갱신
-```
+pstack upstream의 출처와 수정 내용은 `vendor/pstack/NOTICE.md`, 고정 커밋은 `vendor/pstack/manifest.json`에 있다. upstream 변경은 사람이 읽고 손으로 반영한다.

@@ -210,7 +210,7 @@ The report reads the same file and evidence. A closed item leaves 진행 중, �
 
 ### The stage table
 
-The per-item stage table (merge / dev check / prod check) that the `stage` skill prints with `orch stage show` and the `brief` skill points to in one line is a record, not something rebuilt for each report. Most of it is generated; the rest is written by hand where only a person or agent can check it.
+The per-item stage table (merge / dev check / prod check) that `orch stage show` prints and the `brief` skill points to in one line is a record, not something rebuilt for each report. Most of it is generated; the rest is written by hand where only a person or agent can check it.
 
 **Generated rows.** After each collect the fleet tick rewrites `stages-auto.json` in the state directory (`scripts/stage_auto.py`) from what is already recorded, for every program under `$PROGRAMS_HOME` whose ledger had an event in the last 7 days (`_`-prefixed directories are not programs):
 
@@ -411,9 +411,9 @@ Per skill, the report also keeps what a miss needs to be checked: the matched ph
 Each collect appends one row per flag other than `unused_30d`, per skill, per ISO week to `$PROGRAMS_HOME/_skill-usage/ledger.jsonl`, only for sources the loop can edit (`agent-skills` and `user`). The row has the shape of a program ledger's `signal` row, with `kind` `skill_usage`:
 
 ```json
-{"ts": "2026-09-27T14:51:28Z", "ev": "signal", "kind": "skill_usage", "skill": "agent-skills:swarm",
+{"ts": "2026-09-27T14:51:28Z", "ev": "signal", "kind": "skill_usage", "skill": "agent-skills:example",
  "source": "agent-skills", "flag": "retire_candidate", "suggest": ["merge", "retire"],
- "evidence": "skill-usage:agent-skills:swarm:retire_candidate@2026-W39",
+ "evidence": "skill-usage:agent-skills:example:retire_candidate@2026-W39",
  "note": "retire_candidate; suggest: merge|retire; 0 uses in 30 days (0 auto, 0 slash, 0 chained), 0 misses, last used never; basis: overlaps agent-skills:arena; unused since first seen 2026-06-20T09:00:00Z"}
 ```
 

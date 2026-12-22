@@ -1,6 +1,6 @@
 ---
 name: end-session
-description: "Close or archive a session, card, or worktree (\"종료해줘\", \"아카이브\", worker_done). Not bare \"정리해줘\" (record-progress)."
+description: "Close or archive a session, card, or worktree (\"종료해줘\", \"아카이브\", worker_done). Not bare \"정리해줘\" (leave the record, keep the session)."
 ---
 
 # Ending the session
@@ -18,7 +18,7 @@ is the fallback for what Orca cannot reach, not the default.
 ## 3. Leave the record before anything dies
 
 Orca metadata and this transcript die with the session. Before the command runs, the record must
-already exist where it survives (`record-progress` decides what goes where):
+already exist where it survives:
 
 - Every ticket this session touched → `use-tracker` "Reconcile", so none is left behind its PR
   or deploy. The ticket linked to this card → final state (moved to completed, or left

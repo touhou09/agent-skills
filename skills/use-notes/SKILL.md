@@ -1,6 +1,6 @@
 ---
 name: use-notes
-description: "Use whenever working docs or worklogs are read or written (\"노트에 기록해줘\", \"설계안을 노트에\", \"정본\"). Obsidian/Markdown; when is record-progress."
+description: "Use whenever working docs or worklogs are read or written (\"노트에 기록해줘\", \"설계안을 노트에\", \"정본\"). Obsidian/Markdown."
 ---
 
 # Working notes

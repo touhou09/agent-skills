@@ -5,9 +5,10 @@
 
 ## 처음 설치할 때
 
-`skills-sync setup`(`scripts/automations.py`)이 이 저장소가 거는 정기 자동화의 입구다. 예외는 `reap-hard` 하나다.
-묻지 않고 카드를 지우는 정리라 보호 목록 파일을 먼저 써야 하므로, `apply`가 닿지 않게 목록 밖에 두고
-`bin/reap-hard install`로 따로 건다([reap-hard.md](reap-hard.md)). 자동화마다
+`skills-sync setup`(`scripts/automations.py`)이 이 저장소가 거는 정기 자동화의 입구다. 예외는 `reap-hard`와 `preview-watch`다.
+`reap-hard`는 묻지 않고 카드를 지우는 정리라 보호 목록 파일을 먼저 써야 하므로, `apply`가 닿지 않게 목록 밖에 두고
+`bin/reap-hard install`로 따로 건다([reap-hard.md](reap-hard.md)). 기본 꺼짐인 `preview-watch`는 tailscale을 쓰는
+머신에서만 `bin/preview-watch install`로 건다([preview-watch.md](preview-watch.md)). 자동화마다
 기본값이 있고, `apply`는 기본 on 중 한 번도 설정하지 않은 것만 켠다. `bootstrap.py --write`가 마지막에 `apply`를
 부르므로, 처음 설치한 사람은 따로 할 일이 없다. 바꾸고 싶으면 아래 명령을 메인 체크아웃에서 돌린다.
 
@@ -22,11 +23,7 @@ skills-sync setup disable <이름>         # 끄기
 |---|---|---|---|---|
 | `janitor` | on | Orca automation `agent-skills janitor` | 없으면 `reap.py schedule --write`로 만든다. 있으면 trigger·precheck·precheck timeout·prompt 중 `reap.py schedule`과 다른 것만 `orca automations edit`로 맞추고 켠다. workspace는 건드리지 않는다(runner worktree로 옮긴 것은 그대로). janitor가 꺼져 있었으면 꺼 둔 `janitor-load`도 같이 켠다(켜진 janitor 옆에 따로 끈 것은 그대로). 새로 만들 때는 `janitor-load`를 만들지 않는다. `enable janitor-load`나 `apply`가 만든다 | `orca automations edit --disabled`로 `janitor-load`까지 끈다. 등록은 남겨 `apply`가 다시 켜지 않는다 |
 | `janitor-load` | on | Orca automation `agent-skills janitor load` | `janitor`와 같고, 만들 때는 `reap.py schedule --load --write`. `janitor`가 꺼져 있거나 없으면 만들지 않는다 | 이 job만 끈다 |
-| `preview-watch` | off | LaunchAgent `io.github.jeongjaesoon.preview-watch` | tailscale CLI가 없으면 거부한다. 있으면 `preview_watch.py install` | `preview_watch.py uninstall`(watcher가 연 serve 항목도 닫는다) |
 | `pressure-watch` | on | LaunchAgent `io.github.jeongjaesoon.pressure-watch` | `pressure.py install`(3분마다 `round`). 끈 표지를 지운다 | `pressure.py uninstall`. LaunchAgent는 지우고 상태 폴더에 끈 표지(`pressure-disabled`)를 남겨, 상태는 "꺼짐"이고 `apply`가 다시 켜지 않는다 |
-| `share-server` | off | LaunchAgent(라벨은 설정 `share-server.label`, 기본 `io.github.jeongjaesoon.share-server`) | `share_server.py install`(KeepAlive로 `serve`, 그 안에서 sandbox-exec 아래 caddy. caddy가 없으면 `brew install caddy`부터. 같은 라벨의 다른 plist는 백업 후 교체) | `share_server.py uninstall` |
-| `watch-prs` | on(설정 키가 있을 때) | Orca automation `agent-skills watch-prs` | `agent-skills.json`에 `prs` 키가 없으면 상태는 "꺼짐(설정 키 없음)"이고 `apply`가 건너뛴다. 있으면 `prs.py schedule --write`로 만든다. 이미 등록돼 있으면 키와 상관없이 켜기만 한다. worktree에서는 거부한다 | `orca automations edit --disabled`. 등록은 남긴다 |
-| `watch-mentions` | on(설정 키가 있을 때) | Orca automation `agent-skills watch-mentions` | `watch-prs`와 같다. 키는 `mentions`, 만드는 명령은 `mentions.py schedule --write` | `orca automations edit --disabled`. 등록은 남긴다 |
 
 - 같은 상태면 아무것도 하지 않는다. `enable`을 두 번 돌려도 두 번째는 "이미 켜져 있음"이다.
 - 켜기는 job에 이 체크아웃의 절대 경로를 적으므로 worktree에서는 거부한다(worktree가 지워지면 job이 조용히
@@ -34,9 +31,7 @@ skills-sync setup disable <이름>         # 끄기
   worktree에서는 차이를 비교하지도 고치지도 않는다(꺼져 있으면 켜기만 한다).
 - 메인 체크아웃에서 돌린 `status`는 등록된 내용이 이 체크아웃과 다르면(다른 경로, `reap.py`의 주기·프롬프트 변경) 그 필드를 적는다.
   `enable`을 다시 돌리면 맞춰진다.
-- janitor·watch-prs·watch-mentions는 Orca가 있어야 한다. `orca` CLI가 없으면 상태는 "확인 불가"이고 `enable`은 안내만 하고 실패한다.
-- preview-watch는 macOS 전용이다. 다른 OS에서는 상태가 "미지원"이고, `enable`은 cron으로 `bin/preview-watch run`을
-  돌리라는 안내만 한다.
+- janitor는 Orca가 있어야 한다. `orca` CLI가 없으면 상태는 "확인 불가"이고 `enable`은 안내만 하고 실패한다.
 - `agent-skills-sync` LaunchAgent(15분 동기화)는 자동화 목록에 없다. 체크아웃을 실시간으로 읽는 설치의 일부라
   `bootstrap.py`가 건다.
 

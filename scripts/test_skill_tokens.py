@@ -28,7 +28,7 @@ write(root, "skills/other/references/far.md", "far reference text that is longer
 write(root, "agents/worker.md", "---\nname: worker\ndescription: Does work\ntools: Read, Bash\n---\nAgent body.\n")
 write(root, "agents/plain.md", "---\nname: plain\ndescription: Plain\n---\n")
 write(root, "hooks/hooks.json", json.dumps({"hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/onboard.py"'}]}],
+    "SessionStart": [{"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/reorient.py"'}]}],
     "Stop": [{"hooks": [{"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/new_hook.py"'}]}]}}))
 write(root, "CLAUDE.md", "@AGENTS.md\n")
 
@@ -66,7 +66,7 @@ assert dup[0]["save"] == dup[0]["tokens"]
 
 # Hooks are listed with their events, not run; one with no entry in HOOKS says so.
 hooks = {h["name"]: h for h in rep["hooks"]}
-assert hooks["onboard.py"]["events"] == ["SessionStart"] and hooks["onboard.py"]["when"] == st.HOOKS["onboard.py"]
+assert hooks["reorient.py"]["events"] == ["SessionStart"] and hooks["reorient.py"]["when"] == st.HOOKS["reorient.py"]
 assert hooks["new_hook.py"]["when"].startswith("unknown"), hooks
 assert rep["repo"] == [{"path": "CLAUDE.md", "tokens": st.approx_tokens("@AGENTS.md\n")}]
 assert rep["totals"]["always_width"] == sum(x["width"] for x in rep["skills"] + rep["agents"])

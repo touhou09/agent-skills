@@ -1,6 +1,6 @@
 # 스킬 카탈로그
 
-`agent-skills` 플러그인이 싣는 스킬 41개(`skills/*/SKILL.md`), 명령 3개(`orch`, `orch-dash`, `skills-sync`), hook 8개를 정리한다. 스킬은 description에 적힌 상황이 오면 모델이 스스로 부른다. 직접 부를 때는 `/agent-skills:<이름>`을 쓰고, 다른 플러그인과 이름이 겹치지 않으면 `/<이름>`도 된다. 예외는 `brief`다. 맨 `/brief`는 이 플러그인 스킬로 가지 않으므로 `/agent-skills:brief`로 부른다([brief](#brief)).
+`agent-skills` 플러그인이 싣는 스킬 32개(`skills/*/SKILL.md`), 명령 3개(`orch`, `orch-dash`, `skills-sync`), hook 7개를 정리한다. 스킬은 description에 적힌 상황이 오면 모델이 스스로 부른다. 직접 부를 때는 `/agent-skills:<이름>`을 쓰고, 다른 플러그인과 이름이 겹치지 않으면 `/<이름>`도 된다. 예외는 `brief`다. 맨 `/brief`는 이 플러그인 스킬로 가지 않으므로 `/agent-skills:brief`로 부른다([brief](#brief)).
 
 설정 기본값 변경과 기존 데이터 보존 방법은 [설정 전환 안내](configuration-migration.md)를 따른다. 노트·원장·개인 폴더는 명시 설정이 필요하고, 성과 보고 기본 시간대는 UTC다.
 
@@ -18,8 +18,7 @@
               tune-automode(분류기 거부를 가장 작은 autoMode 규칙으로, 적용은 사용자가)
               skills-config(agent-skills.json 키·permissions.allow 변경: emit → 사람의 --apply)
               setup-pc(새 PC 한 줄 설치·갱신: dry run diff → 사람의 --apply)
-채팅       watch-mentions(공개 채널의 멘션·이름 언급·참여 스레드 새 답글을 오케스트레이터나 리드에게 한 통으로)
-어디서나    record-progress(언제 무엇을 남기나) → use-tracker(티켓) · use-notes(노트) · pstack 스킬(설계·검토·검증·회고)
+어디서나    use-tracker(티켓) · use-notes(노트) · pstack 스킬(설계·검토·검증·회고)
 ```
 
 PR 을 맡는 스킬과 머지 주체:
@@ -27,12 +26,9 @@ PR 을 맡는 스킬과 머지 주체:
 | 스킬 | 맡는 PR | 머지 |
 |---|---|---|
 | deliver-ticket | 이 세션이 작업 중인 내 PR: 작성, 리뷰 대응, 머지, 릴리스 | 세션이 §5 대로 (`gh pr merge`, 스택은 merge-async) |
-| watch-prs | 정기 회차가 모은 대기 PR: 나를 지명한 리뷰 요청, 리뷰를 기다리는 내 PR(의뢰·리마인드), 머지 준비가 된 내 PR | `merge_repos` 게이트를 모두 통과한 내 PR 만 |
 | orchestrate | 프로그램 워커의 PR | `orch land`, 또는 사람이 승인한 plain merge |
-| handoff-ticket · record-progress | PR 을 만들지 않는다. 다음 카드를 정하거나 열림·리뷰·머지를 기록한다 | 하지 않는다 |
+| handoff-ticket | PR 을 만들지 않는다. 다음 카드를 정한다 | 하지 않는다 |
 
-- deliver-ticket ↔ watch-prs: 살아 있는 worktree 에 브랜치가 체크아웃된 PR 은 그 세션이 머지한다. watch-prs 는 그 PR 을 건너뛴다.
-- orchestrate ↔ watch-prs: 프로그램 원장에 있는 PR 은 `orch land` 가 머지한다. watch-prs 는 멈춘 프로그램의 PR 도 머지하지 않고 리마인드만 보낸다. 원장에 `stale_days` 동안 기록이 없는 프로그램은 버려진 것으로 보고, 그 PR 은 다시 watch-prs 의 리마인드·머지 대상이 된다.
 - orchestrate ↔ deliver-ticket: 워커는 deliver-ticket 으로 일하지만 머지는 §5 대신 `orch land` 로 한다.
 - handoff-ticket 의 "머지하고 다음 진행해줘": 머지는 deliver-ticket 이 하고, handoff-ticket 은 그 뒤 다음 카드만 연다.
 
@@ -55,7 +51,7 @@ PR 을 맡는 스킬과 머지 주체:
 ### deliver-ticket (옛 이름 `ship-pr`)
 - **언제:** 여러 파일을 고치기 전부터 완료까지 쓴다. PR 생성·갱신·머지("pr 작성까지", "머지까지 진행해줘"), 릴리즈, 리뷰 코멘트 대응, 독립 리뷰, "동작확인", "내가 확인할 거 있어?", "이 티켓 끝내줘", stack 작업도 여기에 들어간다.
 - **내용:**
-  - **계획:** plan mode에 들어가지 않고 승인도 기다리지 않는다. 티켓에는 계획 댓글 하나만 남기고(바뀌면 고친다), 진행은 worklog에, 결과는 완료 댓글에 적는다. 일의 모양에 따라 스킬을 부른다. 큰 마이그레이션이나 여러 단계짜리 변경은 `figure-it-out`, 되돌리기 어려운 설계 결정은 `architect`(→ `arena`), 낯선 코드는 `how`, 이유를 모르는 코드는 `why`.
+  - **계획:** plan mode에 들어가지 않고 승인도 기다리지 않는다. 티켓에는 계획 댓글 하나만 남기고(바뀌면 고친다), 진행은 worklog에, 결과는 완료 댓글에 적는다. 일의 모양에 따라 스킬을 부른다. 큰 마이그레이션이나 여러 단계짜리 변경은 첫 수정 전에 단계와 완료 조건을 적고 `show-me-your-work`로 결정을 남기며, 되돌리기 어려운 설계 결정은 `architect`(→ `arena`), 낯선 코드는 `how`, 이유를 모르는 코드는 `why`.
   - **구현:** worktree 브랜치에서만 한다. 사소하지 않은 로직은 실행 가능한 테스트 없이 커밋하지 않는다. 버그는 실패하는 재현 테스트부터 쓴다. 범위 밖에서 발견한 것은 이 diff에서 고치거나, 완료 조건에 대어 NOW(follow-up 티켓)·LATER(`⏸️ 보류` 한 줄)·DROP(이유 한 줄)으로 나눈다. 프로그램 안에서는 티켓을 만들지 않고 worker_done에 제안 분류를 적는다.
   - **증거 규칙:**
     - 배포하는 줄마다 런타임 증거가 있어야 하고, 반박된 가설이 낳은 변경은 되돌린다.
@@ -80,7 +76,7 @@ PR 을 맡는 스킬과 머지 주체:
     - 단독 카드: 사용자가 보류하지 않았으면 스스로 squash 머지한다.
     - 완료 댓글을 남긴 뒤 같은 턴에 `handoff-ticket`으로 넘어간다.
 - **동봉:** `scripts/sticky-comment.sh`(PR 테스트 결과 댓글을 하나로 유지). 본문에는 무엇을 배포할지 가르는 규칙만 두고, 절차는 references로 나눴다. `evidence.md`(버그·리팩터링·기존 수정 절차), `independent-review.md`(독립 리뷰 근거와 실패 처리), `pull-request.md`(PR 본문 절과 stack), `review-loop.md`(PR을 연 뒤 ready까지의 루프, 남이 머지할 때 지켜보기), `review-bot-triage.md`(리뷰 스레드를 fix / dismiss / ask로 나누는 기준. 독립 리뷰어, CodeRabbit, Copilot, 사람 리뷰에 쓴다).
-- **관계:** `figure-it-out`, `architect`, `how`, `why`, `tdd`, `prune-comments`, `interrogate`의 판정 틀, `write-plainly`, `blast-radius`, `write-ticket`, `use-tracker`, `use-notes`, `orchestrate`(`orch land`, `orch heavy`), `handoff-ticket`.
+- **관계:** `architect`, `how`, `why`, `tdd`, `prune-comments`, `interrogate`의 판정 틀, `write-plainly`, `blast-radius`, `write-ticket`, `use-tracker`, `use-notes`, `orchestrate`(`orch land`, `orch heavy`), `handoff-ticket`.
 
 ### ui-review
 - **언제:** 시안이나 화면, 화면을 바꾸는 PR을 사람에게 보이기 전. "UI 리뷰해줘", "시안 점검해줘", "화면 밸런스 봐줘". 사람이 UI 문제를 지적했을 때는 고친 뒤 규칙을 더한다. 스크린샷을 찍어 올리는 일은 `deliver-ticket`의 visual-evidence다.
@@ -124,20 +120,7 @@ PR 을 맡는 스킬과 머지 주체:
   - 브리프에 `CLOSE` 줄이 있는 카드(`dispatch-card`, 오케스트레이터나 리드가 `worktree create`로 띄운 카드)도 완료 기준을 채우면 같은 턴에 스스로 닫는다. 정리를 부모 세션에 넘기지 않는다.
   - 끝내기 전에 이 세션이 띄운 백그라운드 서브에이전트, 만든 git worktree, 띄운 자식 카드를 확인한다.
   - 보고를 먼저 쓰고 종료 명령을 마지막 도구 호출로 실행한다.
-- **관계:** 무엇을 어디에 남길지는 `record-progress`가 정한다.
-
-### record-progress
-- **언제:** PR을 열었을 때, 리뷰를 요청했을 때, 머지·배포를 확인했을 때, 조사·설계가 결론에 닿았을 때, 후속 작업이 생겼을 때. "티켓 갱신해줘", "작업 기록 남겨줘", "KB에 정리해줘", 대상 없는 "정리해줘"도 여기로 온다. 세션을 닫는 일은 `end-session`이다.
-- **내용:**
-  - 트래커에는 상태와 그 근거를, 노트에는 판단의 이유(채택안, 버린 안, 함정, 실측값)를 남긴다. 티켓 상태를 노트에 옮겨 적지 않고 링크한다.
-  - 읽기만 한 세션, 결론이 안 난 조사는 기록하지 않고 그렇게 한 줄로 말한다.
-  - 작업 이력은 활성 트래커 한 곳에만 남긴다. 같은 일을 다른 시스템(Jira 옆의 GitHub Issues)에 따로 올리지 않는다.
-  - 먼저 `gh pr list --author @me`와 `git log origin/<기본 브랜치>..HEAD`로 무슨 일이 있었는지 확정한다. 상태는 이 턴에 읽은 출력(`gh pr view`, CI·배포 로그)으로만 바꾼다. 다른 에이전트의 보고나 초록 체크는 근거가 아니다.
-  - 이 시점들이 곧 요청이므로 티켓·노트를 고칠지 묻지 않고 하고 나서 보고한다. 근거가 엇갈리거나 남의 티켓·다른 팀 에픽일 때만 묻는다.
-  - 후속 작업은 완료 조건에 대어 NOW·LATER·DROP으로 나눈다. 완료 조건이 없는 에픽은 그것부터 쓰고, 지난 보고 뒤 늘어난 NOW는 어느 완료 조건 항목에 쓰이는지 적거나 LATER로 옮긴다. 완료 조건을 다 채운 에픽은 보류 줄이 남아 있어도 닫는다. 에픽은 "N/M 완료 조건 충족"으로 보고한다.
-  - 설정이나 사용자 지시가 트래커·노트 쓰기 담당 에이전트를 정하면 둘을 한 메시지에서 백그라운드로 띄운다. 티켓마다 따로 띄우지 않고 각각 한 번에 넘기며, 되물어 오면 사실을 채워 다시 보낸다.
-  - 기록은 채팅에 올리지 않는다. 팀에 알리는 일은 따로 판단한다.
-- **관계:** 쓰기는 `use-tracker`(Milestones, Reconcile, Exit condition)와 `use-notes`. `end-session` §3이 닫기 전에 이 스킬로 기록을 남긴다.
+- **관계:** 기록은 `use-tracker`(Reconcile)와 `use-notes`(worklog)로 남긴다.
 
 ## 프로젝트 하나 (Orca 워커 여러 개)
 
@@ -180,7 +163,7 @@ PR 을 맡는 스킬과 머지 주체:
     - `mailbox_guard.py`: 옛 설치에서 hook으로 넘어가는 전환용 shim.
     - 테스트 파일.
   - `assets/dashboard/`: 대시보드 화면.
-- **관계:** 워커는 `deliver-ticket`을 따른다. `use-tracker`, `use-notes`, `create-verification-skill`, `show-me-your-work`, `swarm`, `measure-delivery`, `reap-resources`, `reflect`, `end-session`을 가져다 쓴다.
+- **관계:** 워커는 `deliver-ticket`을 따른다. `use-tracker`, `use-notes`, `create-verification-skill`, `show-me-your-work`, `measure-delivery`, `reap-resources`, `reflect`, `end-session`을 가져다 쓴다.
 
 ### measure-delivery
 - **언제:** "성과 측정", 후속 티켓이 늘었는지 줄었는지, 재작업, 토큰 비용을 물을 때. `orchestrate`의 Close 단계에서도 부른다.
@@ -235,25 +218,10 @@ PR 을 맡는 스킬과 머지 주체:
 
 ### setup-pc
 - **언제:** agent-skills를 다른 PC에 들일 때, 설치된 PC를 최신으로 맞출 때. "새 PC 세팅해줘", "다른 PC 에서도 똑같이 쓰게 해줘", "agent-skills 업데이트해줘", "플러그인 최신화", "set up agent-skills on a new PC", "update agent-skills".
-- **새 PC:** 사람은 세션 안에서 `/plugin install`(설치 창이 언어·체크아웃 경로·개인 설정 저장소를 묻는다)과 새 세션만 한다. 플러그인의 SessionStart hook(`hooks/onboard.py`)이 설정되지 않은 PC임을 알아채고 이 스킬을 제안하고, 스킬이 체크아웃과 개인 설정 저장소를 clone한 뒤 아래 dry run과 한 줄로 간다. 설정 파일을 쓰지 않는 단계(동기화 작업, janitor·pressure-watch·watch-prs·watch-mentions 자동화, 점검 표)는 스킬이 `setup.py --actions-only`로 돌리고 guard hook이 권한 창을 띄운다. 설계는 [zero-command-setup.md](zero-command-setup.md).
+- **새 PC:** 사람은 세션 안에서 `/plugin install`(설치 창이 언어·체크아웃 경로·개인 설정 저장소를 묻는다)과 새 세션만 한다. 사람이 이 스킬을 부르면 스킬이 체크아웃과 개인 설정 저장소를 clone한 뒤 아래 dry run과 한 줄로 간다. 설정 파일을 쓰지 않는 단계(동기화 작업, janitor·pressure-watch 자동화, 점검 표)는 스킬이 `setup.py --actions-only`로 돌리고 guard hook이 권한 창을 띄운다. 설계는 [zero-command-setup.md](zero-command-setup.md).
 - **내용:** 입구는 체크아웃의 `scripts/setup.py`다. 스킬이 언어와 Orca Run 바인딩 여부를 묻고 dry run을 돌려 설정 파일별 diff를 보인 뒤, 사람이 칠 `! python3 -I … --apply <해시>` 한 줄을 건넨다. 그 한 줄이 백업, 없는 값만 더하는 멱등 병합(이미 있는 값은 덮지 않음, 켜져 있는 마켓플레이스 사본을 끄는 것만 예외), 원자적 교체, 다시 읽어 확인, 파일별 되돌리는 줄 출력을 하고, 이어서 launchd 동기화 작업·동기화·기본 on 정기 자동화를 켜고 `scripts/setup_check.py check` 표를 낸다. 넣는 값은 저장소의 권장 기본값(`scripts/recommended-settings.json`: 체크아웃 로드, `language`·`outputStyle`·기본 permission mode, 일반화한 autoMode 묶음, 조회·대시보드 서버만 담은 `permissions.allow` 묶음, `agent-skills.json` 최소 키)과 개인 설정 저장소의 `agent-skills.json`·트래커 사이트 규칙뿐이다. 사내 이름 목록·개인 지침·에이전트·autoMode 규칙은 옮기지 않는다. 한 번 제안한 항목은 기록해 두어, 사람이 지운 규칙은 다시 제안하지 않는다. update 모드는 `--update`(dry run은 fetch도 하지 않고 새로 생긴 권장값만 보이고, `--apply` 줄이 fast-forward한 뒤 계획을 다시 맞춰 본다). 권장 규칙과 라벨(첫 콜론 앞)은 같고 본문이 옛것인 autoMode 규칙은 옆에 하나 더 넣지 않고 `drifted`로 알리며, `--replace-drifted [라벨 …]`이 그 교체만 계획한다. 출력 첫 줄이 대상 settings.json이고 `--settings`로 다른 파일을 고른다. 원래 PC에서 `export`로 뽑은 기준 파일과 비교하는 `check --baseline`은 선택이다. 설정 파일은 어떤 도구로도 쓰지 않고 `--apply`도 실행하지 않는다.
 - **동봉:** `scripts/setup_check.py`, 테스트 파일. 저장소의 `scripts/setup.py`, `scripts/recommended-settings.json`, `scripts/test_setup.py`.
 - **관계:** 적용 뒤 막힌 행동 하나는 `tune-automode`, 묶음 밖의 사용자 `permissions.allow`·`agent-skills.json` 키는 `skills-config`, hooks는 `update-config`, 정기 자동화가 하는 일은 `reap-resources`, 떠 있는 세션 reload는 `skills-sync broadcast`가 맡는다. 체크아웃 로드만 하는 `bootstrap.py`는 그대로 있고 `setup.py`가 그 launchd 작업을 다시 쓴다.
-
-## 채팅
-
-### watch-prs
-- **언제:** 사용자를 지명한 리뷰 요청, 자신의 PR 리뷰 대기, GitHub 알림 감시를 요청할 때.
-- **하는 일:** 설정한 저장소와 head별 원장으로 중복 알림을 줄이고 리뷰 대기 항목을 분류한다. 외부 알림·리마인드·자동 머지·봇 승인은 해당 설정과 사용자 권한이 있을 때만 실행한다. 프로그램 PR 관리는 `orchestrate`, 실제 리뷰 작성은 별도 리뷰 도구를 쓴다.
-- **동봉:** `scripts/prs.py`, `scripts/notify.py`와 해당 테스트.
-
-### watch-mentions
-- **언제:** "멘션 감시", "나한테 온 슬랙 정리해줘", "내가 말한 스레드에 새 답글 있어?", 그리고 watch-mentions Orca automation의 회차마다.
-- **내용:** 공개 채널에서 사용자 멘션, 멘션 없는 이름 언급, 사용자가 말한 스레드의 새 답글을 찾는다. `scripts/mentions.py`가 실행 잠금, 커서, 이미 보고한 항목의 원장(채널·ts·permalink·분류만, 본문 없음)을 맡고, 본인 발언·비공개 채널·제외 채널·이미 보고한 것을 거른다. 에이전트가 새 항목을 리뷰 의뢰·작업 의뢰·질문·결정 공유·잡담으로 나누고 한 줄 요약과 permalink를 붙여 오케스트레이터나 리드에게 한 통으로 보낸다. 작업 의뢰는 중복 티켓을 먼저 찾고 기표 초안을 만든다. 실제 기표는 설정의 `file_tickets`가 켜져 있고 중복이 없을 때만 한다. Slack에는 아무것도 쓰지 않는다.
-  - **비공개 경계:** `slack_search_public`(또는 연결된 Slack 서버의 공개 채널 전용 검색)만 쓴다. 비공개 채널과 DM은 사용자가 설정에서 `read_private`를 켜야만 읽는다.
-  - **정기 실행:** `schedule`이 평일 09:00–20:40, 20분 간격 Orca automation 등록 명령을 출력한다. precheck는 모델 없이 설정 누락과 실행 중 잠금만 거른다. Slack은 MCP로만 닿아 precheck가 새 메시지 수를 셀 수 없으므로, 새 항목이 없는 회차는 ingest 뒤 아무것도 보내지 않고 끝난다([automation.md](automation.md)).
-- **동봉:** `scripts/mentions.py`, 테스트 파일.
-- **관계:** 기표와 중복 검색은 `use-tracker`, 받는 쪽은 `orchestrate`의 오케스트레이터나 리드 인박스. Slack에 쓰는 일은 하지 않는다.
 
 ## 어댑터
 
@@ -286,27 +254,13 @@ PR 을 맡는 스킬과 머지 주체:
 - **언제:** 사람에게 진행 현황을 보고할 때. "현황 보고해줘", "상황 정리해줘", "브리핑해줘", "진행 상황 알려줘", 또는 `/brief` 한 줄(채널 봇 명령). Claude Code에서는 `/agent-skills:brief`로 부른다. 맨 `/brief`는 이 스킬로 가지 않는다. Claude Code 2.1.295에서 대화형 세션은 `Unknown command: /brief`를 내고, `claude -p`에서는 내장 명령(brief-only 모드 전환)이 받아 `/brief isn't available in this environment.`를 낸다. 진행상황을 표로, 리드별·항목별 상세 진행상황, 사람이 확인하거나 해야 할 것을 물을 때도. 사람에게 여러 항목(끝난 일, 진행 중인 일, 결정할 일)을 담은 보고로 턴을 끝낼 때도. 서브에이전트 결과, `worker_done` 본문, JSON처럼 형식이 정해진 출력은 해당하지 않는다. "어디까지 했지"는 `recall`, "남은 작업 있어?"는 `handoff-ticket`.
 - **내용:**
   - 보고는 렌더러 하나가 고정 형식으로 낸다. 요청형은 `orch brief render --commit`, 정기형(heartbeat, cron·`/loop` 회차, 사람이 정한 주기)은 `orch brief render --periodic --commit`, Telegram이면 `--telegram`을 붙이고 출력을 그대로 보낸다. 출력을 고치지 않는다. 틀린 행은 기록(`orch board set`, `orch stage set`)을 고친 뒤 다시 렌더한다. 규칙의 정본은 렌더러(`board.py`)와 `test_board.py`다.
-  - 렌더러가 만드는 것: 시스템 시계의 시각(세션의 시간대), 범례, 저장소·프로그램마다 표(상태·리드/Phase·PR·8칸 막대 N/M·세션. 세션 칸은 그 행을 맡은 세션이 `작업 중`·`멈춤`·`세션 없음` 중 어디인지를, 터미널 핸들이 아니라 Orca worktree 로 이어서 보인다), 진행 중, 다른 사람 대기, 결정 필요, 지금 오너가 할 일(비어도 `없음`), 보류(⏸️ 행의 조건만. 할 일이 PR 을 적어 넘겨받은 행은 표에서 📅 이고 보류에 넣지 않는다. 포인터 줄이 그 할 일을 센다). 사람을 기다리는 행은 오너가 풀 것(🙋, 지금 오너가 할 일)과 다른 사람의 리뷰·답변 대기(⏳, 다른 사람 대기)로 나뉘고, PR 의 리뷰 요청 대상이나 board 의 `--owner` 로 판정한다. 근거가 없으면 ❔ 확인 필요로 둔다. `~/.claude/agent-skills.json`의 `"brief": {"sendlog": "<경로>"}`가 `watch-prs` 형식의 송신 로그를 가리키면, ⏳ 줄마다 그 PR·사람에게 마지막으로 나간 리뷰 의뢰·리마인드(누구·언제·채널)를 붙인다. 기본값은 없고, 키나 파일이 없으면 그 부분만 빠진다. 단계표 자리에는 한 줄(`단계표 N행 (접음 M) · <대시보드 Stages 주소, 서버가 없으면 orch stage show>`, Telegram 은 대시보드가 127.0.0.1 에만 열려 있어 늘 `orch stage show --telegram`)이 `stage` 스킬의 표를 가리킨다. 그 아래 한 줄(`📅 할 일 N건 · ⏸️ 보류 큐 K건 · <대시보드 To-do 주소, 서버가 없으면 orch board todo list --telegram>`, Telegram 은 늘 명령)이 아직 때가 안 된 할 일과 보류 큐의 수만 센다. 할 일은 날짜·조건이 걸린 약속(그때가 오면 반드시 한다)이고, 보류는 날짜 없이 차례만 있는 작업 큐(저장 순서가 차례, 맨 앞이 다음)다. 둘의 목록은 `todo` 스킬과 대시보드 To-do 페이지에 있고, 둘 다 0이면 줄이 없다. 정기형은 이번 회차에 하지 않은 정기 행동을 더한다. ✅ 행과 머지 sha가 완료 항목이라 완료 목록은 따로 없다. 직전 보고에서 바뀐 행은 이름을 굵게(Telegram은 `(바뀜)`) 쓴다.
+  - 렌더러가 만드는 것: 시스템 시계의 시각(세션의 시간대), 범례, 저장소·프로그램마다 표(상태·리드/Phase·PR·8칸 막대 N/M·세션. 세션 칸은 그 행을 맡은 세션이 `작업 중`·`멈춤`·`세션 없음` 중 어디인지를, 터미널 핸들이 아니라 Orca worktree 로 이어서 보인다), 진행 중, 다른 사람 대기, 결정 필요, 지금 오너가 할 일(비어도 `없음`), 보류(⏸️ 행의 조건만. 할 일이 PR 을 적어 넘겨받은 행은 표에서 📅 이고 보류에 넣지 않는다. 포인터 줄이 그 할 일을 센다). 사람을 기다리는 행은 오너가 풀 것(🙋, 지금 오너가 할 일)과 다른 사람의 리뷰·답변 대기(⏳, 다른 사람 대기)로 나뉘고, PR 의 리뷰 요청 대상이나 board 의 `--owner` 로 판정한다. 근거가 없으면 ❔ 확인 필요로 둔다. `~/.claude/agent-skills.json`의 `"brief": {"sendlog": "<경로>"}`가 `watch-prs` 형식의 송신 로그를 가리키면, ⏳ 줄마다 그 PR·사람에게 마지막으로 나간 리뷰 의뢰·리마인드(누구·언제·채널)를 붙인다. 기본값은 없고, 키나 파일이 없으면 그 부분만 빠진다. 단계표 자리에는 한 줄(`단계표 N행 (접음 M) · <대시보드 Stages 주소, 서버가 없으면 orch stage show>`, Telegram 은 대시보드가 127.0.0.1 에만 열려 있어 늘 `orch stage show --telegram`)이 `stage` 스킬의 표를 가리킨다. 그 아래 한 줄(`📅 할 일 N건 · ⏸️ 보류 큐 K건 · <대시보드 To-do 주소, 서버가 없으면 orch board todo list --telegram>`, Telegram 은 늘 명령)이 아직 때가 안 된 할 일과 보류 큐의 수만 센다. 할 일은 날짜·조건이 걸린 약속(그때가 오면 반드시 한다)이고, 보류는 날짜 없이 차례만 있는 작업 큐(저장 순서가 차례, 맨 앞이 다음)다. 둘의 목록은 `orch board todo list`와 대시보드 To-do 페이지에 있고, 둘 다 0이면 줄이 없다. 정기형은 이번 회차에 하지 않은 정기 행동을 더한다. ✅ 행과 머지 sha가 완료 항목이라 완료 목록은 따로 없다. 직전 보고에서 바뀐 행은 이름을 굵게(Telegram은 `(바뀜)`) 쓴다.
   - 행은 board에만 기대지 않는다. 렌더할 때마다 살아 있는 Orca 카드·리드·Run, 카드 브리프의 REPORT 줄이 가리키는 보고 파일의 최신 마일스톤, GitHub PR 상태에서 다시 만든다. 저장된 세션 목록이 5분(`state_min`)보다 오래됐으면 먼저 다시 모으고, 실패하면 헤드라인에 몇 분 전 기준인지와 실패 이유를 적는다. board는 phase·진행·보정만 덧쓰고, 확인 시각이 한도를 넘긴 board 행은 헤드라인에 `오래된 board 행 N`으로 센다. 끝난 일만 접는다: 머지 뒤 24시간(`done_fold_h`)이 지난 ✅ 행은 저장소마다 `✅ 그 전 완료 N건` 한 줄로 줄고, 같은 보류 항목은 한 줄이 된다. 진행·대기·보류 행은 그대로 나오고, 전체 이력은 대시보드에 남는다.
   - 모델이 넘기는 것은 판단뿐이다: `--headline`(시각 없는 한 문장), `--decision`(`질문: 선택지 → 추천: X — 이유 · 답이 없으면 Y`, `→ 추천:`이 없으면 거절, `orch decide`로 등록한 결정 뒤에 번호), `--insight`(진행 중 뒤, 결정 필요 앞), 정기형의 `--skipped`. 결정 필요는 승인 범위 밖의 선택만, 사람만 할 수 있는 행동은 `orch board now`, 날짜나 조건이 오면 할 일은 `orch board todo add (--due | --after) --who`(때가 되면 오너 것은 지금 오너가 할 일로, 나머지는 진행 중으로 올라가 Done 까지 남는다. `--after` 가 날짜 없이 PR 만 적으면 그 PR 이 모두 머지될 때), 날짜 없이 미룬 일은 보류 큐 `orch board later add --trigger [--who] [--at N]`, 차례 바꾸기는 `later move <n> --to N`.
   - 손으로 만드는 경로는 둘뿐이다. 렌더러가 실패했을 때(traceback, 폭 검사 말고 다른 오류 종료, 출력 없음)는 헤드라인에 `렌더러 실패(<이유>)`를 적고 시각은 `date`에서 가져온다. 한 세션이 자기 작업 하나를 보고할 때(`end-session` §6)는 짧은 손 형식을 쓴다. 손 형식 명세는 `references/hand-format.md`에 있다. 손으로 쓴 보고를 검사하는 lint는 두지 않는다. 규칙을 두 번째로 구현하면 렌더러와 어긋난다.
   - `/brief`만 온 메시지도 보고 요청이다. 봇 `/` 메뉴 등록은 봇 토큰을 가진 세션이 사람 승인을 받고 한 번만 한다. `getMyCommands`로 먼저 확인하고, 그 사람 채팅 범위의 `setMyCommands`로 `brief`를 플러그인의 `start`·`help`·`status`와 함께 등록한다(채팅 범위 목록은 그 채팅의 메뉴 전체를 대체한다). 토큰은 출력하지 않는다.
   - 채널은 사람의 직전 메시지로 정한다. Telegram `<channel>`로 왔으면 `--telegram` 출력을 reply 도구의 기본 plain text로 보내고(`markdownv2`는 이스케이프 하나만 틀려도 전송이 실패한다), 4096자를 넘으면 섹션마다 한 답장으로 나눈다. 아니면 터미널 형식 그대로. 표가 78열(80열 터미널에서 응답 앞 2열을 뺀 폭)을 넘으면 렌더가 종료 코드 1로 알리고, 출력은 그대로 보낸 뒤 기록의 제목을 줄인다.
 - **관계:** `orchestrate`("What reaches the human")와 `end-session`(최종 보고)이 형식을 이 스킬에 맡긴다. 맡긴 쪽의 필수 항목과 언어는 그대로 둔다. 문장은 `write-plainly`.
-
-### stage
-- **언제:** "단계표 보여줘", `/agent-skills:stage`. `brief`는 단계표를 한 줄 링크로만 보여 주므로, 표 자체가 필요할 때 부른다.
-- **내용:**
-  - `orch stage show [--program P] [--telegram] [--all]` 출력을 그대로 보낸다. 다 끝났거나 7일(`stage_idle_d`) 동안 바뀌지 않은 행은 접고 개수만 적으며, `--all`이면 다 보인다. 78열에 맞추려고 긴 이름·PR 키만 `…[n]`으로 자르고, 단계 칸만으로 78열을 넘으면 그대로 출력하고 1로 끝난다.
-  - 단계표(작업 / PR 머지 / dev 확인 / prod 확인)는 대시보드의 fleet tick 이 1분마다 만든다. 7일 안에 ledger 가 움직인 프로그램마다 predicate 항목과 Run 의 워커 카드 하나에 한 행, 머지 칸은 머지 sha 가 있을 때만 채우고 dev·prod 칸은 비운다. 사람이나 에이전트가 확인한 칸은 `orch stage set <프로그램>/<항목>` 으로 덧쓰고, 그 값이 생성 값을 이긴다. 대시보드에서는 Stages 화면이다. 활성 프로그램인데 행이 없거나 `board.stage_warn_h`(기본 6) 시간 동안 갱신되지 않으면 reorient hook 이 프롬프트마다 한 줄 경고한다.
-- **관계:** `brief`의 단계표 줄이 가리키는 곳. 기록 규칙은 `orchestrate`의 `references/dashboard.md` "The stage table".
-
-### todo
-- **언제:** "할 일 보여줘", "보류 큐 보여줘", `/agent-skills:todo`. `brief`는 할 일과 보류 큐를 한 줄로 세기만 하므로, 목록이 필요할 때 부른다.
-- **하는 일:**
-  - `orch board todo list [--telegram]` 출력을 그대로 보낸다. 표 두 개다. 할 일 표(상태 ⏰ 도래/📅 대기 · 언제 · 할 일 · 담당)는 도래한 것 먼저, 그다음 날짜순, 날짜 없는 것은 넣은 순서. 보류 큐 표(# · 할 일 · 다음 차례 조건 · 담당)는 차례대로이고 맨 앞에 ▶(다음 차례)가 붙는다. 번호는 닫힌 항목을 뺀 1부터의 차례이고 `later move`·`later drop`·`todo from-later` 가 받는 번호와 같다. 표 머리의 건수는 brief 포인터 줄과 같은 기준이다(도래한 할 일, 트리거가 충족돼 ❔ 확인 필요인 보류 항목은 따로 센다). `--after` 가 `--due` 의 날짜를 되풀이하면 언제 칸에 한 번만 쓴다. 78열에 맞추려고 긴 칸만 `…[n]`으로 자르고 원문을 표 아래에 둔다. Telegram 은 표 없이 줄로.
-  - 추가·완료: 할 일은 `orch board todo add <작업> (--due D | --after C) --who W`, 닫기는 `orch board done do:<k>`, 보류 항목을 할 일로 바꾸려면 `todo from-later <n> --who W`. 보류는 `orch board later add <작업> --trigger <다음 차례 조건> [--who W] [--at N]`, 차례 이동은 `later move <n> --to N`.
-- **관계:** `brief`의 할 일·보류 큐 줄이 가리키는 곳. 대시보드에서는 To-do 페이지.
 
 ### map-features
 - **언제:** 제품이 지금 무엇을 하는지 사람이 읽을 지도가 필요할 때. PRD, 로드맵, 온보딩, 현황 문서. "feature map 만들어줘", "기능 지도 그려줘", "지금 뭐가 구현돼 있는지 정리해줘". verify 스킬이 기능을 구동하는 지도는 `create-verification-skill`, 한 하위 시스템의 동작은 `how`.
@@ -372,7 +326,6 @@ PR 을 맡는 스킬과 머지 주체:
   - 모든 후보를 끝까지 읽고 기준별로 채점해 기반안을 고른다. 나머지 후보에서 나은 한두 가지를 손으로 접붙인다.
   - 후보들이 같은 모양으로 모이면 그대로 쓰고, 크게 갈리면 과제 정의부터 다시 한다.
   - 결과물 하나와, 기반안·접붙인 것·버린 것·검증 결과를 적은 짧은 종합 노트를 돌려준다.
-- **swarm과의 차이:** swarm은 일을 나눠 훑고 보고서를 돌려준다. arena는 같은 일을 경쟁시켜 결과물 하나를 만든다.
 
 ### blast-radius
 - **언제:** "이거 바꾸면 뭐가 깨져?", 작지만 믿기 어려운 diff.
@@ -382,16 +335,6 @@ PR 을 맡는 스킬과 머지 주체:
   - 바뀌는 코드의 PR과 커밋은 `why`의 절차로 끌어온다.
   - 큰 변경은 독립 리뷰어로 교차 확인한다.
   - 결과는 하는 일, 안전의 근거, 위험, 확인한 것, 머지 전 확인할 것으로 정리한다.
-
-### figure-it-out
-- **언제:** `/figure-it-out`, "알아서 설계해서 진행해줘", "큰 마이그레이션", "자리 비운 동안 끝내줘", 맞는 절차가 따로 없는 크고 여러 단계인 일. `deliver-ticket`의 계획 단계가 부른다. 티켓 여러 개를 병렬 카드로 돌릴 일은 `orchestrate`.
-- **내용:** 코드보다 먼저 일하는 순서를 설계한다.
-  1. **Frame:** 완료 조건을 반증 가능한 문장으로 쓰고, 범위를 수로 적고, 위험에 맞춰 엄격함을 정한다. 틀은 티켓 계획 댓글이나 worklog에 쓰고, 되돌릴 수 있는 일은 기다리지 않는다. 되돌릴 수 없는 단계만 그 자리에서 한 번 승인을 받는다.
-  2. **Design:** 따로 착지할 수 있는 단위로 쪼개고, 가장 모르는 것부터 한다. 바뀌기 전 값을 잡아 두는 검증 장치를 먼저 만든다. 되돌리기 어려운 설계는 `architect`(→ `arena`)로 정한다. 병렬은 경계가 나뉘는 곳에서만, 워커마다 worktree를 준다.
-  3. **Loop:** 단위마다 가설, 가장 작은 변경, 실제 결과물에서 측정, 유지 또는 되돌리기. 위임한 일은 결과물을 직접 읽거나 독립 리뷰어가 판정한다. 판정은 VERIFIED / NOT VERIFIED / INCONCLUSIVE.
-  4. **Trail:** `show-me-your-work`로 결정 기록을 남기고, 보통은 커밋해 PR에서 읽게 한다.
-  5. **Verify:** 전체를 Frame의 완료 조건으로 실제 제품에서 확인하고, 되풀이된 교정은 검사나 스크립트로 굳힌다.
-- **deliver-ticket과의 관계:** 단위마다 리뷰, 커밋, 올리기는 `deliver-ticket`의 규칙을 따른다.
 
 ### how
 - **언제:** "X는 어떻게 동작해?", "이건 어디에 둬야 해?", 나도 상위 보고도 읽지 않은 하위 시스템을 고치기 전.
@@ -426,16 +369,6 @@ PR 을 맡는 스킬과 머지 주체:
 - **내용:** 원칙 25개의 인덱스다(Core, Architecture, Verification, Delegation, Meta). Delegation에는 이 저장소가 더한 한 줄 Stay Answerable(`orchestrate`의 즉답 원칙)이 있다. 적용할 원칙은 leaf 파일을 끝까지 읽는다. 예: 근본 원인 수정, 동작을 테스트, 빼고 나서 더하기, 사람을 기다리지 않기. 이 저장소가 더한 Work to an Exit Condition은 에픽·프로그램을 시작하거나 키우기 전에 완료 조건을 쓰고, 후속 발견을 NOW·LATER·DROP으로 나눠 NOW만 티켓으로 만들고, 진행을 "N/M 완료 조건 충족"으로 보고한다.
 - **동봉:** `references/principle-*.md` 25개와 측정 점검표 `references/benchmark-checklist.md`.
 
-### recall
-- **언제:** "어디까지 했지", "X 작업 어디까지 했더라", "최근 작업 정리해줘", "이번 주에 뭐 했지", 'catch me up'. 앞선 세션이 건드린 일을 시작하거나 이어 가기 전.
-- **내용:**
-  - 범위(기간 기본 7일, 주제, 저장소)를 먼저 정해 말한다. 다른 저장소의 세션은 묻지 않고 읽지 않는다.
-  - 지난 세션은 `~/.claude/projects/<인코딩한 경로>/`에서 찾는다. Orca 카드는 worktree마다 경로가 달라서 main 체크아웃, `git worktree list`, 이미 지운 카드(같은 상위 폴더)를 모두 본다. `orca search` 색인이 켜져 있으면 그것을 먼저 쓴다. 색인은 Orca 앱 Settings → Agent Session Search → Search inside sessions의 이 컴퓨터 스위치로만 켠다(CLI 없음). 꺼져 있으면 grep으로 찾고 답 끝에 이 설정을 한 줄로 알린다.
-  - 세션이 많으면 haiku 서브에이전트가 나눠 읽고 세션마다 목표, 결정, 남은 일, 막힌 곳, 산출물을 돌려준다. 원문은 서브에이전트 안에 둔다.
-  - 주제가 기능·파일·버그를 가리키면 `why`의 출처 조사, worklog(`use-notes`), 티켓(`use-tracker`)도 함께 본다. 되돌린 수정과 계속 보고되는 증상이 여기서 나온다.
-  - PR·브랜치·티켓·카드는 `git`, `gh`, 트래커, `orca worktree list`로 지금 상태를 확인한다.
-  - 답은 짧은 요약, 스레드마다 상태 태그(`[merged #N]`, `[open PR #N]`, `[in flight <branch>]` 등), 반복된 문제, 다음 할 일 하나다.
-
 ### reflect
 - **언제:** "reflect", "스킬에 반영해줘", "스킬이 왜 안 떴어", "이 세션 돌아보고 스킬 개선해줘", "개선 이력 보여줘". `orchestrate`의 Close에서 프로그램 모드로, `end-session`에서 사람이 일하는 방식을 고쳐 준 세션이면 세션 모드로 자동 호출된다.
 - **내용:**
@@ -455,22 +388,6 @@ PR 을 맡는 스킬과 머지 주체:
   - 끝나면 transcript와 대조해 감사한다.
   - 독립 리뷰어가 교차 검토하고, 응답 끝에 누가 검토했는지 적는다.
 - **동봉:** `scripts/log.sh`(행 추가), `references/decision-log-template.tsv`.
-
-### swarm
-- **언제:** `/swarm`, "병렬로 훑어줘", "나눠서 동시에 확인해줘", 넓게 나눠 훑거나 먼저 결과를 내는 쪽을 가리는 경주. 경쟁시켜 결과물 하나로 합치는 일은 `arena`, 티켓 여러 개를 병렬로 착지시키는 일은 `orchestrate`.
-- **내용:**
-  - 완료 조건과 모양(나눠 맡기, 경주, 혼합)을 먼저 정한다. 경주는 먼저 통과한 쪽(first pass)이나 전체 순위(rank all)로 가린다.
-  - 워커를 `Agent`(worktree 격리, 백그라운드)로 띄우고, 오래 도는 일은 Orca 워커로 띄운다. Orca 워커의 `--base-branch`는 new-top-level·new-child 배치에서만 받는다.
-  - 워커는 PASS / ISSUES / BLOCKED로 보고한다. 커밋과 방법이 빠진 보고는 한 번 다시 돌린다.
-  - 결과를 표 하나로 모은다.
-
-### teach
-- **언제:** 'teach me this', "이거 제대로 이해하고 싶어", "이 변경 이해시켜줘", "처음 보는데 이 구조 설명해줘". 한 가지 동작 질문은 `how`, 이유 질문은 `why`.
-- **내용:**
-  - 왜 묻는지(바꾸려는지, 리뷰하는지, 처음인지)에 맞춰 가져갈 것 몇 가지를 정하고, `how`와 `why`를 병렬로 불러 하나의 설명으로 엮는다. `why`의 확신도 표현은 그대로 둔다.
-  - 일반적인 정의부터 말하고 지금 코드에 잇는다. 가장 작은 완결된 답을 먼저 주고, 물으면 더 들어간다.
-  - 움직이는 부분이 셋 이상이면 그림을 한 장씩 늘려 가며 그린다(mermaid, ASCII).
-  - 글은 `write-plainly`로, 사용자의 언어로 쓴다.
 
 ### tdd
 - **언제:** 싼 로컬 테스트 대상이 있는 버그를 고칠 때, 또는 TDD·실패 테스트·회귀 테스트를 요청받았을 때.
@@ -569,8 +486,6 @@ PR 을 맡는 스킬과 머지 주체:
 허용은 셸 연산자, 리다이렉션, 치환, 변수가 없는 단일 명령에만 준다. 변수는 `$ORCA_TERMINAL_HANDLE` 하나만 예외다. 명령 이름 바로 뒤에 하위 명령이 와야 하고, 플래그가 먼저 오면 판정하지 않는다. 판정하지 않은 호출은 평소 권한 흐름(auto mode 분류기, 사용자의 규칙)을 탄다.
 
 ### 오케스트레이터·리드 재정렬
-`hooks/onboard.py`(SessionStart `startup|clear`). 이 프로필의 사용자 설정(`env.CLAUDE_CODE_PLUGIN_DIRS`, Orca 프로필마다 따로 본다)도 세션의 같은 환경 변수도 체크아웃을 로드하지 않을 때만, 설치 창의 값과 함께 `setup-pc`를 제안하라는 문단을 넣는다. `-p` 세션(`CLAUDE_CODE_ENTRYPOINT`가 `sdk-cli`)에는 넣지 않는다. Agent SDK 세션(`sdk-ts`·`sdk-py`)은 사람이 입력하는 GUI 일 수도 있어 넣고, 첫 요청이 브리프·자동화 프롬프트면 무시하라고 문단이 말한다. URL의 인증 정보는 지우고 넣는다. 사람이 거절하면 에이전트가 `onboard.py --decline`을 돌려 그 프로필에서는 다시 묻지 않는다. `AGENT_SKILLS_ONBOARD=0`으로 모두 끈다.
-
 `hooks/reorient.py`(SessionStart `startup|resume|compact|fork`, UserPromptSubmit). 역할을 선언한 세션에만 안내를 넣고, 아니면 아무것도 넣지 않는다. 차단하지 않고, 외부 명령도 부르지 않는다. compact 뒤 SessionStart에서는 orchestrate SKILL.md 맨 위 "Core rules" 목록(위임이 첫 항목)을 그대로 읽어 안내에 붙인다. 스킬이 커서 compaction 재주입으로 돌아오지 않고, "다시 로드하라"는 문장만으로는 로드되지 않았기 때문이다. 오케스트레이터의 세션 이름(`session_title`)이 `orchestrator`가 아니면 SessionStart 안내 끝에 사람에게 `/rename orchestrator`를 청하고 자기 Orca 탭 이름을 바꾸라(`orca terminal rename`)는 줄을 붙인다.
 
 역할은 터미널로 추측하지 않고 선언으로 정한다. 판정 순서는 다음과 같다.
@@ -634,7 +549,7 @@ pstack 스킬 58개(원칙 24개와 나머지 34개) 가운데 원칙 24개 전�
 
 - **거의 그대로 가져온 것:** 원칙 24개, 리뷰·탐색 프롬프트, 설계 red flag, 기능 지도 예시.
   - 원칙은 pstack에서 스킬 24개로 나뉘어 있던 것을 `principles` 스킬 하나의 참조 파일로 묶었다. 인덱스(`principles/SKILL.md`)는 여기서 새로 썼다.
-- **고쳐서 가져온 것:** architect, arena, blast-radius, figure-it-out, how, why, interrogate, recall, reflect, show-me-your-work, swarm, tdd, teach, create-verification-skill, maintain-verification-skill. 공통으로 한 일은 네 가지다.
+- **고쳐서 가져온 것:** architect, arena, blast-radius, how, why, interrogate, reflect, show-me-your-work, tdd, create-verification-skill, maintain-verification-skill. 공통으로 한 일은 네 가지다.
   - 모델이 스스로 부를 수 있게 했다.
   - Cursor 전용 요소를 Claude Code 대응물로 바꿨다. 경로는 `.cursor/` → `.claude/`, 워커는 `generalPurpose`/클라우드 → `Agent`/Orca 워커, transcript는 `agent-transcripts` → `~/.claude/projects`.
   - 모델 패널을 독립 리뷰어로 바꿨다.
@@ -664,11 +579,11 @@ pstack 스킬 58개(원칙 24개와 나머지 34개) 가운데 원칙 24개 전�
 - **프로젝트 운영:** `orchestrate`의 `orch` 원장, 착지 게이트와 독점 레인, human-gate, main 가디언, QA 리드, `orch-dash` 대시보드. 모양은 pstack 플레이북을 따랐지만 Orca Run과 GitHub stack 위에서 새로 만들었다.
 - **측정과 어댑터:** `measure-delivery`, `use-tracker`, `use-notes`.
 - **머신 관리:** `reap-resources`, `tune-automode`, `skills-config`, `setup-pc`.
-- **hook:** 권한 결정(`guard.py`), 오케스트레이터·리드 재정렬(`reorient.py`), 미설정 PC의 설정 제안(`onboard.py`), 대시보드에서 답하는 권한 창 기록(`permission.py`), 터미널에서 답한 결정 닫기(`decision.py`), 완료 주장 검사(`claim_check.py`), 무거운 시작 전 사용량 확인(`pressure_gate.py`), 문체 검사(`prose_check.py`).
+- **hook:** 권한 결정(`guard.py`), 오케스트레이터·리드 재정렬(`reorient.py`), 대시보드에서 답하는 권한 창 기록(`permission.py`), 터미널에서 답한 결정 닫기(`decision.py`), 완료 주장 검사(`claim_check.py`), 무거운 시작 전 사용량 확인(`pressure_gate.py`), 문체 검사(`prose_check.py`).
 
 ### upstream 동기화 상태
 - **마지막 동기화:** 2026-10-26, `b42effe`(0.15.3)에서 `99b609a`(0.15.32)로. 그 사이 upstream은 pstack에 커밋 74개를 쌓았다.
 - **받은 것:** 대부분 지시를 줄인 커밋(#538, #571, #634)이다. 원문 그대로 가져온 파일은 upstream과 같게 맞췄다. 고쳐서 가져온 파일은 3-way 병합으로 문장 압축과 새 규칙을 받았다. 새 규칙은 show-me-your-work의 run별 `start` 행, create-verification-skill의 "준비됨은 쓸 수 있는 상태"와 대역 환경 검증의 한계, architect의 "다음 기여자는 에이전트" 기준, arena 후보가 기각한 안을 적는 규칙 들이다. 새 원칙 Explain the Number와 그 측정 점검표를 `principles`에 더했다.
 - **크게 줄어든 원칙 다섯 개:** encode-lessons-in-structure, laziness-protocol, guard-the-context-window, exhaust-the-design-space, migrate-callers-then-delete-legacy-apis는 upstream이 글이 없어도 에이전트가 따르는 절을 지워(#571, #634) 몇 줄만 남았다. 원문 그대로(verbatim) 가져오는 파일은 upstream을 바이트 단위로 따르는 것이 동기화 정책이라 그대로 받았다. 언제 적용하는지는 같은 파일의 frontmatter description이 여전히 말하고, 파일과 함께 읽힌다. reflect의 압축을 받지 않은 것은 고쳐서 가져온(adapted) 파일이고 병합 결과가 이 저장소의 절 구조를 덮었기 때문이다.
 - **받지 않은 것:** Cursor 모델 규칙 줄(`pstack-models.mdc`, 모델 slug, `generalPurpose`, `readonly`), 서브에이전트 effort를 poteto-mode에 맞추라는 줄(#613), reflect 본문 재구성. reflect는 이 저장소의 모드 구조를 그대로 둔다. 옮겨 쓴(derived) 파일의 upstream 변경(opening-a-pr의 PR 본문 절 구성, shipping의 착지 순서)은 반영하지 않았다.
-- **다음 동기화:** `python3 scripts/pstack-sync.py`(dry-run)로 시작한다. 고쳐서 가져온 파일은 대부분 충돌하니 손으로 병합한다. 충돌 없이 합쳐진 구간에도 Cursor 줄이 섞여 들어오므로 denylist 결과와 diff 전체를 읽는다.
+- **다음 동기화:** 동기화 스크립트는 지웠다. upstream 변경은 사람이 diff를 읽고 손으로 병합한다. 깨끗하게 합쳐진 구간에도 Cursor 줄이 섞여 들어올 수 있으니 diff 전체를 읽는다.

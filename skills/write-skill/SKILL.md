@@ -54,7 +54,7 @@ The list only finds names already on it. `scripts/test_public_shapes.py` (in the
 
 ## 5. Tests and validation (public repo)
 
-- The loop in README "테스트", then `bash scripts/pstack-sync-test.sh`.
+- The loop in README "테스트".
 - A test that needs a fake secret builds it by concatenation (the `<NAME>=` prefix and the value as separate strings): text shaped like a credential assignment can be masked to `[REDACTED]` on its way into the file. Grep the written file for `REDACTED`.
 - `claude plugin validate <checkout>`.
 - A skill added or its "when" changed: its entry in `docs/skills.md` and the README table. The English and Japanese catalogs keep their `translated-from` line; `python3 scripts/catalog/build.py <out.html>` warns when they lag.

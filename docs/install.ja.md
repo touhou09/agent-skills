@@ -24,7 +24,7 @@
 | 任意 | Orca | 複数セッションを扱うスキル（`orchestrate`、`dispatch-card`、`handoff-ticket`）と定期ラウンド |
 | 任意 | Linear か Jira | トラッカー系スキル。`tracker.adapter` がなければ Linear |
 | 任意 | Obsidian か Markdown フォルダ | ノート系スキル。`notes.adapter` を決めるまでは無効 |
-| 任意 | tailscale、caddy | `preview-watch` と `share-server`。どちらも既定で無効 |
+| 任意 | tailscale | `preview-watch`。既定で無効 |
 
 ## A. マーケットプレイスのみ
 
@@ -54,11 +54,11 @@ claude plugin install agent-skills@jeongjaesoon --config language=Japanese --con
 1 userConfig option not yet set — run /plugin configure agent-skills@jeongjaesoon in Claude Code, or pass --config KEY=VALUE.
 ```
 
-最後の行は、値を 1 つ空欄にしたというだけの意味です。プラグインはセッションの開始時に読み込まれるので、新しいセッションを開きます。新しいセッションを開くたびに、受け入れるか断るまで `setup-pc` が提案されます。B に進むなら受け入れます。断ると、そのプロファイルでは提案されなくなります。
+最後の行は、値を 1 つ空欄にしたというだけの意味です。プラグインはセッションの開始時に読み込まれるので、新しいセッションを開きます。B に進むなら、そのセッションで `setup-pc` を頼みます。
 
 ## B. セッションからフルセットアップ
 
-1. A のあと新しいセッションを開き、`setup-pc` の提案を受け入れます（「新しい PC に agent-skills をセットアップして」と頼んでもかまいません）。
+1. A のあと新しいセッションを開き、「新しい PC に agent-skills をセットアップして」と頼んで `setup-pc` を呼びます。
 2. `gh` がログインしていなければ `! gh auth login`。エージェントが代わりにログインすることはありません。
 3. エージェントがチェックアウトと個人設定リポジトリを clone し、dry run でファイルごとの diff を見せます。まだ何も書いていません。diff を読みます。
 4. 渡された 1 行 `! python3 -I <チェックアウト>/scripts/setup.py --settings-only … --apply <ハッシュ>` を貼り付けます。ハッシュは計画全体のものなので、diff のあとで何かが変わっていれば拒否されます。その場合は dry run からやり直します。最後にファイルごとの戻し方の行が出ます。
@@ -140,8 +140,6 @@ Session-only plugins (--plugin-dir / --plugin-url):
 | 取り消せない操作（破壊的な migration、共有ブランチへの force push、本番デプロイ、外部への送信） | HITL: 止まって聞く | 変えられない |
 | `orchestrate` のマージ方針 | HOTL: `autonomous`。ワーカーが `orch land` でマージする（そのリポジトリでのマージを許す autoMode ルールがあるとき。なければ聞く） | `human-gate` にすると、ワーカーは READY で止まり、人がゲートを外す |
 | `deliver-ticket` が単独のカードで行うマージ | HOTL: 準備のできた PR を聞かずにマージする（そのマージを許す autoMode ルールがあるとき。なければ聞く） | hold をかけるか自分で見ると伝えると、マージ前に聞く。失敗を繰り返すチェックや取り消せない migration のような例外でも聞く |
-| `watch-prs` の `ownergate`（ボット PR の承認） | 無効。`prs.kinds` に入れて `prs.ownergate` にゲート項目を書くと HITL: 人が `!` の行で承認する | 本番でなく autoMode の allow ルールが覆っていれば、ラウンドが実行する（HOTL） |
-| `watch-prs` の `ready_to_merge` | 無効 | `prs.kinds` に足すと、`merge_repos` にある自分の PR のうち全ゲートを通ったものをマージする（HOTL） |
 | `secure-fill` による秘密値の入力 | HITL: 毎回 Touch ID で承認 | 許可リストの項目を `"approval": "none"` にすると Touch ID なしで入力する（`-T ""` で作った項目なら Keychain の確認は残る） |
 | `janitor`、`pressure-watch` | HOTL: エージェントが残した終了済みのリソースを定期的に片付ける | `<チェックアウト>/bin/skills-sync setup disable <名前>` |
 

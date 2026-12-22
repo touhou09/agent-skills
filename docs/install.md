@@ -24,7 +24,7 @@ The outputs shown come from a run in a throwaway environment (temporary `HOME`, 
 | Optional | Orca | The multi-session skills (`orchestrate`, `dispatch-card`, `handoff-ticket`) and the scheduled rounds |
 | Optional | Linear or Jira | Tracker skills. Linear unless `tracker.adapter` says otherwise |
 | Optional | Obsidian or a Markdown folder | Notes skills. Off until `notes.adapter` is set |
-| Optional | tailscale, caddy | `preview-watch` and `share-server`, both off by default |
+| Optional | tailscale | `preview-watch`, off by default |
 
 ## Path A: marketplace only
 
@@ -54,11 +54,11 @@ claude plugin install agent-skills@jeongjaesoon --config language=English --conf
 1 userConfig option not yet set — run /plugin configure agent-skills@jeongjaesoon in Claude Code, or pass --config KEY=VALUE.
 ```
 
-The last line only says one value was left blank. Start a new session: plugins load at session start. Each new session offers to run `setup-pc` until you accept or decline. Say yes for path B; declining stops the offer for that profile.
+The last line only says one value was left blank. Start a new session: plugins load at session start. For path B, ask that session to run `setup-pc`.
 
 ## Path B: full setup from a session
 
-1. Do path A, then start a new session and accept the `setup-pc` offer (or ask "set up agent-skills on a new PC").
+1. Do path A, then start a new session and ask "set up agent-skills on a new PC" to run `setup-pc`.
 2. If `gh` is not logged in, run `! gh auth login`. The agent does not log in for you.
 3. The agent clones the checkout and your personal repo, runs a dry run and shows a diff per file. Nothing is written yet. Read the diff.
 4. Paste the one line it gives you: `! python3 -I <checkout>/scripts/setup.py --settings-only … --apply <hash>`. The hash covers the whole plan, so if anything changed since the diff, it refuses and you dry run again. It prints a rollback line per file.
@@ -140,8 +140,6 @@ Where a human approves (HITL, human in the loop) and where the agent goes ahead 
 | Irreversible acts (destructive migrations, force-pushing a shared branch, production deploys, sending things outside) | HITL: the agent stops and asks | Cannot be changed |
 | `orchestrate` merge policy | HOTL: `autonomous`; workers merge through `orch land`, when an autoMode rule allows merging in that repo (otherwise they ask) | With `human-gate`, workers stop at READY and you release the gate |
 | A merge by `deliver-ticket` on a single card | HOTL: a ready PR is merged without asking, when an autoMode rule allows that merge (otherwise it asks) | Put a hold on it or say you will look first, and it asks before merging. It also asks on exceptions such as a check that keeps flaking or an irreversible migration |
-| `watch-prs` `ownergate` (approving bot PRs) | Off. Add it to `prs.kinds` with gate entries in `prs.ownergate` and it is HITL: you approve with a `!` line | Outside production, and when an autoMode allow rule covers it, the round runs it (HOTL) |
-| `watch-prs` `ready_to_merge` | Off | Add it to `prs.kinds` and your PRs in `merge_repos` that pass every gate are merged (HOTL) |
 | Filling secrets with `secure-fill` | HITL: Touch ID every time | Set an allowlist entry to `"approval": "none"` and it fills without Touch ID (an item created with `-T ""` still gets the Keychain prompt) |
 | `janitor`, `pressure-watch` | HOTL: finished resources agents left behind are cleaned up on a schedule | `<checkout>/bin/skills-sync setup disable <name>` |
 

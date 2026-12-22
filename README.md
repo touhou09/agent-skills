@@ -9,7 +9,7 @@ Claude Code skills that take a ticket to a merged PR, with you deciding where a 
 
 ## What it is
 
-agent-skills is a Claude Code plugin: 41 skills, 4 agent definitions, 8 hooks and a few commands. It covers two flows. One takes a single ticket from the first edit to a merged PR and a closed ticket. The other runs a whole project on several Orca workers at once, one ticket each, and lands their PRs in order.
+agent-skills is a Claude Code plugin: 32 skills, 4 agent definitions, 7 hooks and a few commands. It covers two flows. One takes a single ticket from the first edit to a merged PR and a closed ticket. The other runs a whole project on several Orca workers at once, one ticket each, and lands their PRs in order.
 
 It is for developers who hand ticket work in GitHub repositories to Claude Code and want to choose, point by point, whether a human approves each step (human in the loop, HITL) or the agent goes ahead while the human watches and steps in on exceptions (human on the loop, HOTL). Writes to your user settings and irreversible actions always wait for you.
 
@@ -49,7 +49,7 @@ Optional:
 - [Orca](https://github.com/stablyai/orca), for the multi-session skills and scheduled rounds
 - Linear, Jira or a local Markdown folder (one file per ticket, readable as an Obsidian Kanban board), for the tracker skills (Linear unless configured otherwise)
 - Obsidian or a plain Markdown folder, for the notes skills
-- tailscale and caddy, for `preview-watch` and `share-server`
+- tailscale, for `preview-watch`
 
 On macOS the full setup installs a sync job and the default automations as LaunchAgents. On Linux it prints a cron line for you to add instead.
 
@@ -76,7 +76,7 @@ Set up the Claude Code plugin at https://github.com/JeongJaeSoon/agent-skills fo
 
    The install dialog asks for a reply language, a checkout path (default `~/src/agent-skills`) and a personal config repo URL. All three can stay empty.
 2. Start a new session. Plugins load at session start, so `/reload-plugins` is not enough here.
-3. Each new session offers `setup-pc` until you accept or decline. Declining stops the offer for that profile. Accept it for the full setup: the agent clones the checkout and shows a diff for each settings file. It never writes them itself. You read the diff and paste the `! python3 ... --apply <hash>` line it gives you.
+3. For the full setup, ask the new session to run `setup-pc` ("set up agent-skills on a new PC"): the agent clones the checkout and shows a diff for each settings file. It never writes them itself. You read the diff and paste the `! python3 ... --apply <hash>` line it gives you.
 4. Approve the permission prompt that turns on the sync job and automations, then restart the session.
 
 The full guide, with a shell-only path, updates, the complete table of approval points, and uninstalling, is [docs/install.md](docs/install.md).
@@ -89,30 +89,13 @@ Skills fire on their own when the situation in their description comes up. You c
 - "Give me a status report" runs `brief`. Claude Code has a built-in `/brief`, so call this one directly as `/agent-skills:brief`.
 - In Orca, start a top-level session with `claude --agent agent-skills:orchestrator --name orchestrator` and ask it to take over every session. The orchestrator hands each project to a lead session, and each lead runs its workers.
 
-## Antigravity CLI
-
-Antigravity CLI (`agy`) replaces Gemini CLI for personal Google accounts, and it keeps Agent Skills ([migration guide](https://antigravity.google/docs/cli/gcli-migration/)). The CLI loads [skills](https://antigravity.google/docs/skills/) from `~/.gemini/skills/`, among other folders. From this checkout, link this repository's skills there. The helper does not change `agy` settings and does not replace existing skills:
-
-```bash
-python3 scripts/agy_skills.py link
-python3 scripts/agy_skills.py status
-```
-
-The links follow this checkout as it changes. To remove only the links created for this checkout, run `python3 scripts/agy_skills.py unlink`. Pass `--exclude <skill>` (repeatable or comma-separated) to skip specific skills, or list them one per line in `~/.config/agent-skills/agy-exclude.txt` (`#` comments ignored; override with `--exclude-file <path>`) so later `link` runs do not re-link them. In `agy`, `/skills` shows the loaded skills, and `/skills reload` picks up changes in a running session. In the CLI, a skill in `~/.gemini/skills/` wins over a workspace or `~/.gemini/config/` skill with the same name. The Antigravity App does not read this folder ([customization discovery](https://antigravity.google/docs/customization-discovery/)).
-
-Choose a model for one session or run with `--model <id>`. `agy models` lists the IDs your account can use ([models](https://antigravity.google/docs/models/)). In headless mode (`agy -p`), an unknown model ID makes the run fail; it does not fall back to another model ([headless mode](https://antigravity.google/docs/cli/headless/)).
-
-In Orca, launch it with `orca agent launch --agent antigravity`, and add `--model <id>` to pick the model. Orca 1.4.271 passed `--model` to `agy` and marked the agent done when its turn ended. It needed no hook and no window title for that. That launch also added `--dangerously-skip-permissions`, which approves every tool request without a prompt ([CLI reference](https://antigravity.google/docs/cli/reference/)). This setup does not change Orca's permission settings.
-
-This makes the skill folders visible; it does not import this plugin's Claude-specific agent definitions, commands, or hooks. Skills that depend on Claude-specific tools or settings still need those capabilities. `agy` returns at most 800 lines or 45 KiB per file read, so it needs more than one read for a larger `SKILL.md`, such as `skills/orchestrate/SKILL.md`.
-
 ## Where you stay in charge
 
 - **Your settings.** `setup-pc`, `tune-automode` and `skills-config` produce a diff and a `!` command. You run it. This cannot be turned off.
 - **Prompts and denials.** A permission prompt waits for you. When the auto-mode classifier denies an action, the agent reports and stops. To let a kind of action through from then on, you add a `permissions.allow` entry or an autoMode rule that `tune-automode` drafts.
 - **Irreversible actions.** Destructive migrations, force-pushing a shared branch, production deploys and sending anything outside always stop and ask.
 - **Merges.** `orchestrate` and `deliver-ticket` merge ready PRs on their own only when an autoMode rule allows merging in that repo. Without one they ask. The `human-gate` policy, or saying you will look first, makes them stop before every merge.
-- **Scheduled cleanup.** `janitor` and `pressure-watch` clean up after finished agents on a schedule. Turn either off with `skills-sync setup disable <name>`. Auto-approving or auto-merging your PRs in `watch-prs` stays off until you configure it.
+- **Scheduled cleanup.** `janitor` and `pressure-watch` clean up after finished agents on a schedule. Turn either off with `skills-sync setup disable <name>`.
 
 Every approval point with its default and how to change it is in [docs/install.md](docs/install.md#safety-rails).
 
@@ -122,13 +105,12 @@ When each skill fires, what it does and the files it ships are in the [skill cat
 
 | Group | Skills | What they do |
 |---|---|---|
-| [One ticket](docs/skills.en.md#one-ticket) | `write-ticket`, `deliver-ticket`, `ui-review`, `handoff-ticket`, `dispatch-card`, `end-session`, `record-progress` | Write a ticket, deliver it, hand the next one to a fresh card, close the session, record progress |
+| [One ticket](docs/skills.en.md#one-ticket) | `write-ticket`, `deliver-ticket`, `ui-review`, `handoff-ticket`, `dispatch-card`, `end-session` | Write a ticket, deliver it, hand the next one to a fresh card, close the session |
 | [One project](docs/skills.en.md#one-project-several-orca-workers) | `orchestrate`, `measure-delivery` | Land many tickets in parallel on Orca workers, then measure how it actually went |
 | [One machine](docs/skills.en.md#one-machine) | `reap-resources`, `secure-fill`, `tune-automode`, `skills-config`, `setup-pc` | Clean up leftovers, fill secrets the agent never sees, draft autoMode rules, change config keys, install and update |
-| [Chat and reviews](docs/skills.en.md#chat-and-reviews) | `watch-mentions`, `watch-prs` | Turn chat and PRs that concern you into work |
 | [Adapters](docs/skills.en.md#adapters) | `use-tracker`, `use-notes` | Linear, Jira and Markdown-folder tickets, Obsidian and Markdown notes |
-| [Writing](docs/skills.en.md#writing) | `brief`, `stage`, `todo`, `map-features`, `write-plainly`, `prune-comments`, `write-skill` | Status reports, stage tables, to-do and hold queues, feature maps, plain prose, comment cleanup, skill authoring checks |
-| [pstack](docs/skills.en.md#pstack-skills-lauren-tan-mit) | `architect`, `arena`, `blast-radius`, `create-verification-skill`, `figure-it-out`, `how`, `interrogate`, `maintain-verification-skill`, `principles`, `recall`, `reflect`, `show-me-your-work`, `swarm`, `tdd`, `teach`, `why` | Design, comparison, impact analysis, verification, explanation, retrospectives |
+| [Writing](docs/skills.en.md#writing) | `brief`, `map-features`, `write-plainly`, `prune-comments`, `write-skill` | Status reports, feature maps, plain prose, comment cleanup, skill authoring checks |
+| [pstack](docs/skills.en.md#pstack-skills-lauren-tan-mit) | `architect`, `arena`, `blast-radius`, `create-verification-skill`, `how`, `interrogate`, `maintain-verification-skill`, `principles`, `reflect`, `show-me-your-work`, `tdd`, `why` | Design, comparison, impact analysis, verification, explanation, retrospectives |
 
 The pstack group comes from Lauren Tan's [pstack](https://github.com/cursor/plugins) (MIT) and keeps the upstream names so it can follow upstream changes. With several sessions, two layers sit above the workers: the orchestrator (one top-level session) and leads (one per project). See the [Roles table in orchestrate](skills/orchestrate/SKILL.md#roles).
 
@@ -157,8 +139,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setting up a checkout and the rules f
 There is no CI. Run every test file before sending a change:
 
 ```bash
-for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/watch-mentions/scripts/test_mentions.py skills/watch-prs/scripts/test_prs.py skills/watch-prs/scripts/test_review_wait.py skills/watch-prs/scripts/test_notify.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py scripts/test_agy_skills.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_share_server.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
-bash scripts/pstack-sync-test.sh
+for t in skills/orchestrate/scripts/test_*.py skills/use-tracker/scripts/test_tracker.py skills/measure-delivery/scripts/test_measure.py skills/reap-resources/scripts/test_reap.py skills/reap-resources/scripts/test_cards.py skills/reap-resources/scripts/test_pressure.py skills/secure-fill/scripts/test_secure_fill.py skills/tune-automode/scripts/test_automode_rule.py skills/skills-config/scripts/test_config_emit.py skills/setup-pc/scripts/test_setup_check.py scripts/test_setup.py skills/brief/scripts/test_table_width.py skills/reflect/scripts/test_lesson_ids.py skills/deliver-ticket/scripts/test_shots.py skills/ui-review/scripts/test_ui_measure.py hooks/test_*.py scripts/test_sync.py scripts/test_card.py scripts/test_preview_watch.py scripts/test_automations.py scripts/test_reap_hard.py scripts/test_public_shapes.py scripts/test_skill_tokens.py; do python3 "$t"; done
 ```
 
 ## License
