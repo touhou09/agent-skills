@@ -15,16 +15,18 @@ exactly what it says. On the ticket that is one plan comment, edited if the plan
 the move to `started`. Past that the ticket gets only the milestone lines (`use-tracker`,
 "Milestones") and the completion comment (§6); progress goes to the worklog.
 
-Reading the repo can change the picture. If the scope turns out to be materially different from
-the ticket, do not stop: either it still fits one reviewable PR, or you split the ticket (§5) and
-say so. Ask only when a decision is genuinely blocked — `AskUserQuestion` with concrete options,
-then keep going.
+If the scope turns out materially different from the ticket, do not stop: it still fits one
+reviewable PR, or you split the ticket (§5) and say so. Ask only when a decision is genuinely
+blocked (`AskUserQuestion` with concrete options), then keep going.
 
-Pick the procedure by the shape of the work:
+**Route by size.** A ticket that is not trivial (§3) follows
+[references/stepwise.md](references/stepwise.md): this session coordinates, and fresh `implementer`
+sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
+and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
+no design step, this session or one `implementer` builds it, one independent review (§3).
 
-- A large migration, an ambitious multi-part change, or work the user will review after stepping
-  away → before the first edit, write the phases, a done condition that can fail and the baseline
-  check, and keep the decision trail with `show-me-your-work`; each unit still goes through §2–§6.
+Pick skills by the shape of the work:
+
 - A one-way-door design decision (a public contract, a schema, a module boundary others will
   build on) → `architect`, which runs `arena` and publishes its plan page without waiting for
   answers.
@@ -54,7 +56,7 @@ the failure and fails before the fix — watch it fail, then make it pass (`tdd`
 
 A bug fix, a refactor, and a claimed existing fix each have a procedure in
 [references/evidence.md](references/evidence.md). Read the one that matches before the first
-edit.
+edit (stepwise: the design implementer does).
 
 **Findings outside the ticket.** Work turns up things the ticket did not ask for — a latent
 bug, a missing validation, a contract inconsistency. Decide yourself, at the moment you find
@@ -94,7 +96,7 @@ contract and unavailable-review handling.
 
 Sort every finding the way `interrogate`'s `references/lead-judgment.md` does — Act on,
 Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on finding. That
-verdict, not your own reading of the diff, is what closes the review. **Five rounds is the cap**
+verdict, not your own reading of the diff, is what closes the review. **Three rounds is the cap**
 unless the ticket or the program's standing orders set another. The cap bounds rounds, never
 fixes: an Act-on finding from the last round is still fixed, and one more pass reviews only
 those fixes. What the cap ends is the stream of Consider items: past the cap they go into a

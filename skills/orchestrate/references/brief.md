@@ -13,6 +13,7 @@ STAGE       <optional: design | implement | review-fix | land>. Absent: one sess
             ACCEPTANCE name that stage's outcome only, LAND stops before `orch verdict` and
             `orch land`, and REPORT is the stage report below. land, or no STAGE line, is the
             landing worker: GOAL and ACCEPTANCE are the ticket's, and LAND and REPORT apply in full.
+            What each stage does: `deliver-ticket` references/stepwise.md.
 GOAL        One sentence: the outcome, executable by someone with no access to this chat.
 SCOPE       Paths this unit may write and paths it may not. Its own worktree and branch.
             Shared runtime slots it takes, named by the fixed resources each binds (ports,
@@ -123,9 +124,8 @@ TIMEBOX     Rough cap on working time. Time spent waiting for the answer to an `
             count, and a cap that runs out during that wait keeps the wait. Otherwise, when it
             runs out, report partial findings with --outcome failed and stop.
 LAND        Load `deliver-ticket` with the Skill tool before the first edit: the PROGRAM line
-            does not load it. Its review loop and cap apply: five rounds unless the ticket sets
-            another; an Act-on finding of the last round is still fixed, and the rest go to the
-            PR body's "남은 검토" list.
+            does not load it. Its review loop and round cap (§3) apply unless the ticket sets
+            another.
             After review, record the verdict on the reviewed head: orch verdict <slug> --pr <N>
             --sha <head> --source <independent-review, review:<reviewer>, verifier:<reviewer>,
             or live:<feature>; never the implementer>. When this brief has you wait for the
@@ -163,7 +163,9 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             act in the call with it, and each of them then counts as refused. Read-only commands
             too run one per Bash call, a grep alternation is written `-E 'a|b'`, and no pattern
             holds `${`: Claude Code cannot confirm that a chained or escaped command only reads,
-            and stops it on a permission prompt nobody answers. Send independent reads and
+            and stops it on a permission prompt nobody answers. To open many code places, use one
+            call of `python3 <agent-skills checkout>/skills/deliver-ticket/scripts/show.py
+            path::symbol path:a-b ...`, the path written out. Send independent reads and
             VERIFY commands together, several calls in one message, since each model call re-sends the whole conversation; never two `orch heavy` runs. A call
             cancelled because a sibling failed was not refused: resend it. Hooks match the whole
             command text, so text a hook may read as a command (a prompt for another agent CLI,
@@ -256,15 +258,14 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             <unit-specific bans>
 HYGIENE     Read a screenshot (PNG) or a log longer than a few hundred lines through a one-shot
             subagent that returns a short verdict and the lines that matter, never with Read in
-            this session. A stage worker (STAGE design, implement or review-fix) does not stay
-            open for the next stage's instructions: when its ACCEPTANCE holds, it commits and pushes
-            its work, writes a one-page `handoff-<stage>.md` (what is done with its VERIFY output,
-            what is left, the facts the next stage needs) in SCOPE's temporary directory, and sends the stage report
-            ("Context hygiene").
-REPORT      A stage worker: worker_done once, --outcome succeeded when this stage's ACCEPTANCE
-            holds (the ticket's acceptance and landing belong to the land stage). Body: the handoff
-            file's path, one line on what this stage did, one verdict per ACCEPTANCE line. Load
-            end-session §7 first: its stage row closes only this session and keeps the card.
+            this session.
+REPORT      A stage worker does not wait for the next stage: when its ACCEPTANCE holds, it commits
+            and pushes, writes a one-page `handoff-<stage>.md` in SCOPE's temporary directory (what
+            is done with its VERIFY output, the decisions and facts the next stage needs, what is
+            left), then sends worker_done once, --outcome succeeded (the ticket's acceptance and
+            landing belong to the land stage). Body: the handoff file's path, one line on what this
+            stage did, one verdict per ACCEPTANCE line. Load end-session §7 first: its stage row
+            closes only this session and keeps the card.
             The landing worker: worker_done once, after landing and main CI (or at READY under human-gate).
             Body: what changed and what remains, the PR URL, merge commit, review rounds and who
             reviewed, the main-CI run you read, one verdict per ACCEPTANCE line with the sticky
@@ -416,7 +417,7 @@ CLOSE       Once the predicate holds and the program's Close is done: `end-sessi
 - **Lineage and supervision.** Every brief carries the LINEAGE row, so each card lands under the session that started it (orchestrator, then lead, then its workers). A brief whose unit must be supervised names the Run in its REPORT or PARENT line (`run:<id>`, the Run the session that will start it is bound to) and, for a lead, its START form. Start it from that Run's session: `skills-sync card` compares the brief's Run with the starting session's, and stops on no binding, another Run or no answer from Orca. A `/goal` card on purpose is `--card`; a handoff with no relation to this session is `--no-parent`.
 - A dependency is a context relay: paste the upstream worker's report into the downstream brief.
 - Direction in CONTEXT is labelled by origin. The owner's words are quoted verbatim as the owner's; a proposal of yours, a lead's or a reviewer's is labelled as such, never as the owner's recommendation. No advice on getting an act past a prompt, the classifier or a hook, even when the layer above calls it the owner's intent ("Refused acts").
-- **Context hygiene.** Two rules keep every session's context small; the HYGIENE row carries them to workers and leads, and SKILL.md "Stay answerable" to the layers above. Images and large logs: as the HYGIENE row says, and the session that needs the answer never `Read`s the file itself. One session per stage: a worker session is never kept alive across stages with `--keep-open` and follow-up `send`s for hundreds or thousands of turns. Split such a ticket into stage briefs (the STAGE row): each design, implement or review-fix worker reports `succeeded` when its own stage's ACCEPTANCE holds, writes `handoff-<stage>.md`, and closes only its own session after `worker_done` (`end-session` §7, stage row); the card stays. The order on the card is: the stage worker sends `worker_done` and closes its session; you start the next stage as a new `worker-start` on the same card (`--worktree id:<its worktree>`) whose CONTEXT names the handoff file; only then do you `worker-release` the settled stage worker. Only the last brief, STAGE land, lands the PR and reports after main CI. Do not put a `KEEP` line in a stage brief to hold the card: `KEEP` keeps the session itself idle for a named task (`end-session` §7), which is what this rule forbids.
+- **Context hygiene.** Images and large logs: the HYGIENE row; SKILL.md "Stay answerable" carries it to the layers above. One session per stage: never keep a worker alive across stages with `--keep-open` and follow-up `send`s; split such a ticket into stage briefs (the STAGE row and REPORT). On the card: the stage worker sends `worker_done` and closes its own session; you start the next stage as a new `worker-start` on the same card (`--worktree id:<its worktree>`) whose CONTEXT names the handoff file; only then do you `worker-release` the settled stage worker. Only STAGE land lands the PR. No `KEEP` line in a stage brief: `KEEP` keeps the session itself idle (`end-session` §7), which this rule forbids.
 - **Plan reuse with `KEEP`.** A worker closes its own session once it settles (`end-session` §7). A terminal or card you mean to give the next task needs a `KEEP` line naming that task; without one, a landed, clean card is gone by the time you read its `worker_done`.
 - Never resume-chain a brief. A retry gets a fresh brief with the consolidated scope.
 - A verifier unit on a high-blast-radius PR runs independently of the implementer using the configured agent. It reports PASS, PASS+NOTES or FAIL, with what it drove.
