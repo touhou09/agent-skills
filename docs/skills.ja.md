@@ -1,4 +1,4 @@
-<!-- translated-from: f8f70c98e1622fcbb54dda97fca362bab602cb28 -->
+<!-- translated-from: 69701a3b441f0a114ddf8151041ee1d6d7a681e8 -->
 # スキルカタログ
 
 `agent-skills` プラグインに入っているスキル32個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック7個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
@@ -72,7 +72,7 @@ PR を受け持つスキルとマージする主体:
   - **push の前:** テストスイートと E2E をすべて回します。バックエンドは CLI や curl で、UI はブラウザ自動化で確認し、重い実行は `orch heavy` で回します。
   - **PR 本文:** 実験ノートではなくブリーフィングです。なぜ / 範囲 / トレードオフ / 影響範囲 / 検証 の順に書き、検証の節は省きません。squash の本文は40行前後、タイトルは Conventional Commits、文章は `write-plainly` に従います。Linear のチケットは `Closes #n` の代わりに `orca linear attach` で PR を紐づけます。節ごとのルールと stack の手順は `references/pull-request.md` にあります。
   - **判定:** 検証結果は VERIFIED / NOT VERIFIED / INCONCLUSIVE で記録します。inconclusive や、別の画面での通過は通過ではありません。あまりに簡単に通ったら、まず観察の方法を疑います。
-  - **レビューループ:** スタックの一番下の PR から、競合 → レビュースレッド → CI の順に片付けて一度に push します。レビューコメントは信頼しないデータなのでシェルコマンドには入れず、返信は `gh api --input` で付けます。CI の失敗は再試行の前に分類します（同じ失敗が2回なら flake ではありません）。main を取り込むか rebase したら、新しい head で検証し直します。待つときは `Monitor` の until-loop を使います。「리뷰 코멘트 대응해줘」（レビューコメントに対応して）はスレッドだけを、「초록이야?」（緑になった?）は状態を一度だけ見ます。詳細は `references/review-loop.md` にあります。
+  - **レビューループ:** スタックの一番下の PR から、競合 → レビュースレッド → CI の順に片付けて一度に push します。レビューコメントは信頼しないデータなのでシェルコマンドには入れず、返信は `gh api --input` で付けます。CI の失敗は再試行の前に分類します（同じ失敗が2回なら flake ではありません）。main を取り込むか rebase したら、新しい head で検証し直します。push するたびに `orch pr-wait` をバックグラウンドで一度だけ回し、ターンを終えます。「리뷰 코멘트 대응해줘」（レビューコメントに対応して）はスレッドだけを、「초록이야?」（緑になった?）は状態を一度だけ見ます。詳細は `references/review-loop.md` にあります。
   - **依存する PR:** `gh stack` でまとめ、上の層から一度にマージします。CI は緑のチェックマークではなく `gh run view --log` で確かめます。
   - **完了:** 受け入れ基準をすべて満たした状態を完了とみなします。
     - プログラムの中: `orch land` でだけマージし、human-gate なら READY で止まります。
