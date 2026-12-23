@@ -2032,16 +2032,23 @@ def pr_wake(repo, n, head, seen, until_merged, nonce):
     if first and until_merged:
         first, new = False, [(t, c) for t in threads for c in t["comments"]["nodes"]] + [(None, x) for x in blocking]
     seen |= keys.keys() | {"polled"}  # "polled": the first poll is over even on a PR with no thread or review
+    was_ready = "ready" in seen
+    seen.discard("ready")
     out = []
     current = not head or v["headRefOid"] == head  # a push GitHub has not shown yet: its checks are the old head's
     if current and v["mergeable"] == "CONFLICTING":
         out.append((5, f"CONFLICT {v['url']} conflicts with its base"))
     for t, c in [] if first else new:
-        if t or c.get("state") == "CHANGES_REQUESTED":
+        if t or c in blocking:
             what = f"path: {t['path']}" if t else "review: CHANGES_REQUESTED"
             out.append((4, "REVIEW " + ("thread" if t else "CHANGES_REQUESTED") + "\n" + untrusted(
                 f"{what}\nby: {(c.get('author') or {}).get('login')} {c.get('url', '')}\n\n{(c.get('body') or '')[:1500]}", nonce)))
     failed, pending, _ = ci_summary(v["statusCheckRollup"]) if current else ([], ["old head"], [])
+    no_actions = lambda: not gh_json("api", f"repos/{repo}/actions/workflows?per_page=1")["total_count"]
+    # ponytail: no check and no Actions workflow reads as a repository without CI; CI elsewhere that has
+    # not posted its first status yet looks the same for one poll.
+    if pending == ["no CI checks reported yet"] and no_actions():
+        pending = []
     for c in v["statusCheckRollup"] if failed else []:
         if not ci_summary([c])[0]:
             continue
@@ -2060,13 +2067,13 @@ def pr_wake(repo, n, head, seen, until_merged, nonce):
         return None, "; ".join(why) or "waiting for the merge"
     busy = runs_unfinished(repo, v["headRefOid"])
     # ponytail: a repository with Actions workflows but CI elsewhere waits until the timeout, which names the reason.
-    if busy == ["no workflow run at the head yet"] and not gh_json("api", f"repos/{repo}/actions/workflows?per_page=1")["total_count"]:
+    if busy == ["no workflow run at the head yet"] and no_actions():
         busy = []  # CI outside GitHub Actions: no run will ever show up
     if busy:
         return None, "; ".join(busy)
-    again = gh_json("pr", "view", str(n), "--repo", repo, "--json", "headRefOid,statusCheckRollup")
-    if again["headRefOid"] != v["headRefOid"] or any(ci_summary(again["statusCheckRollup"])[:2]):
-        return None, "checks changed while it read the runs"  # a run that ended red after the first read
+    if not was_ready:  # ready twice in a row: the next poll reads state, threads, reviews and checks again
+        seen.add("ready")
+        return None, "ready once, reading again"
     return 0, f"READY {v['url']} head {v['headRefOid'][:8]}: every check green, no unresolved thread"
 
 
@@ -2088,10 +2095,10 @@ def cmd_pr_wait(argv):
         if code is not None:
             print(why)
             sys.exit(code)
+        time.sleep(max(0, min(interval, deadline - time.monotonic())))
         if time.monotonic() >= deadline:
             print(f"TIMEOUT {argv[0]}: nothing needed the session (expected head {head[:8] or '-'}); last wait:\n{untrusted(why, nonce)}")
             sys.exit(8)
-        time.sleep(max(0, min(interval, deadline - time.monotonic())))
 
 
 def cmd_landed(argv):

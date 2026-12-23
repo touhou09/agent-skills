@@ -50,14 +50,15 @@ def thread(tid, cid, body="please fix", resolved=False, path="src/a.py"):
             "comments": {"nodes": [{"id": cid, "author": {"login": "rev"}, "body": body, "url": f"https://x/{cid}"}]}}
 
 
-def wait(snaps, *args):
+def wait(snaps, *args, t="0.5"):
+    """Exit code, stdout and stderr. A case that expects the timeout passes a short t (minutes)."""
     d = pathlib.Path(tempfile.mkdtemp())
     (d / "gh").write_text(FAKE_GH)
     (d / "gh").chmod(0o755)
     (d / "state.json").write_text(json.dumps({"snaps": snaps}))
     env = dict(os.environ, PATH=f"{d}:{os.environ['PATH']}", FAKE_GH_STATE=str(d / "state.json"))
     r = subprocess.run([sys.executable, HERE / "prog.py", "pr-wait", "o/r#1", *args, "--head", "h1",
-                        "--interval", "0", "--timeout-min", "0.02"], env=env, cwd=d, capture_output=True, text=True, timeout=60)
+                        "--interval", "0", "--timeout-min", t], env=env, cwd=d, capture_output=True, text=True, timeout=60)
     return r.returncode, r.stdout, r.stderr
 
 
@@ -92,14 +93,17 @@ assert code == 4 and "still wrong" in out, (code, out, err)
 cr = {"id": "R1", "state": "CHANGES_REQUESTED", "author": {"login": "rev"}, "body": "no"}
 code, out, err = wait([{"pr": pr(PENDING)}, {"pr": pr(PENDING, reviews=[cr])}])
 assert code == 4 and "CHANGES_REQUESTED" in out, (code, out, err)
-code, out, err = wait([{"pr": pr(PENDING, reviews=[cr])}])
+code, out, err = wait([{"pr": pr(PENDING, reviews=[cr])}], t="0.02")
 assert code == 8, (code, out, err)
 # A changes request from before the start blocks READY until the same reviewer approves.
-code, out, err = wait([{"pr": pr(reviews=[cr])}])
+code, out, err = wait([{"pr": pr(reviews=[cr])}], t="0.02")
 assert code == 8, (code, out, err)
 ok = {"id": "R2", "state": "APPROVED", "author": {"login": "rev"}, "body": ""}
 code, out, err = wait([{"pr": pr(reviews=[cr, ok])}])
 assert code == 0, (code, out, err)
+# A changes request that the same reviewer already lifted between two polls is not news.
+code, out, err = wait([{"pr": pr(PENDING)}, {"pr": pr(PENDING, reviews=[cr, ok])}], t="0.02")
+assert code == 8, (code, out, err)
 # --until-merged starts from a ready PR: an open thread or changes request at its first poll is news.
 for snap in ({"pr": pr(), "threads": [thread("T1", "C1")]}, {"pr": pr(reviews=[cr])}, {"pr": pr(reviews=[cr, ok])}):
     code, out, err = wait([snap, {"pr": pr(state="MERGED")}], "--until-merged")
@@ -112,16 +116,23 @@ assert code == 5 and out.startswith("CONFLICT"), (code, out, err)
 # Green with no unresolved thread is ready; green with one still open waits until the timeout.
 code, out, err = wait([{"pr": pr(GREEN)}])
 assert code == 0 and out.startswith("READY"), (code, out, err)
-code, out, err = wait([{"pr": pr(GREEN), "threads": [old]}])
+code, out, err = wait([{"pr": pr(GREEN), "threads": [old]}], t="0.02")
 assert code == 8 and out.startswith("TIMEOUT"), (code, out, err)
 # Every check green but a workflow run still going (a job behind `needs`) is not ready yet.
-code, out, err = wait([{"pr": pr(GREEN), "runs": [{"name": "CI", "status": "in_progress"}]}])
+code, out, err = wait([{"pr": pr(GREEN), "runs": [{"name": "CI", "status": "in_progress"}]}], t="0.02")
 assert code == 8 and "CI in_progress" in out, (code, out, err)
 # CI that ends red between the check read and the run read is not ready: the checks are read again.
 code, out, err = wait([{"pr": pr(GREEN)}, {"pr": pr(RED)}])
 assert code == 3, (code, out, err)
+code, out, err = wait([{"pr": pr(GREEN)}, {"pr": pr(state="CLOSED")}])
+assert code == 7, (code, out, err)
+# A repository with no CI at all: no check and no Actions workflow is green.
+code, out, err = wait([{"pr": pr([]), "runs": [], "workflows": 0}])
+assert code == 0, (code, out, err)
+code, out, err = wait([{"pr": pr([]), "runs": []}], t="0.02")
+assert code == 8, (code, out, err)
 # Runs it cannot read show up as the reason in the timeout, not as a silent wait.
-code, out, err = wait([{"pr": pr(), "runs": "403"}])
+code, out, err = wait([{"pr": pr(), "runs": "403"}], t="0.02")
 assert code == 8 and "unreadable" in out.split("BEGIN UNTRUSTED")[1], (code, out, err)
 # --until-merged passes over ready and waits for the merge.
 code, out, err = wait([{"pr": pr(GREEN)}, {"pr": pr(GREEN)}, {"pr": pr(state="MERGED")}], "--until-merged")
@@ -156,17 +167,17 @@ assert code == 3 and "forged" not in out.split("BEGIN UNTRUSTED")[0], out
 # Not ready while GitHub has not settled the conflict state, while a review asks for changes, or while
 # threads past the page it read may still be open.
 for snap in ({"pr": pr(mergeable="UNKNOWN")}, {"pr": pr(), "more": True}):
-    code, out, err = wait([snap])
+    code, out, err = wait([snap], t="0.02")
     assert code == 8, (snap, code, out, err)
 # A repository whose CI is not GitHub Actions has no workflow run at the head: green checks are enough.
 code, out, err = wait([{"pr": pr(), "runs": [], "workflows": 0}])
 assert code == 0, (code, out, err)
-code, out, err = wait([{"pr": pr(), "runs": []}])
+code, out, err = wait([{"pr": pr(), "runs": []}], t="0.02")
 assert code == 8, (code, out, err)
 
 # The wait never sleeps past the timeout.
-code, out, err = wait([{"pr": pr(PENDING)}], "--interval", "3600")
-assert code == 8, (code, out, err)
+code, out, err = wait([{"pr": pr(PENDING)}, {"pr": pr(state="MERGED")}], "--interval", "3600", t="0.02")
+assert code == 8, (code, out, err)  # and no poll after the deadline
 
 # A GitHub hiccup is retried in silence.
 code, out, err = wait([{"pr": pr(PENDING)}, {"down": True}, {"pr": pr(state="MERGED")}])
