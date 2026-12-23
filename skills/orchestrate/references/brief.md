@@ -136,8 +136,8 @@ LAND        Load `deliver-ticket` with the Skill tool before the first edit: the
             --ticket <ID> --wait-minutes 50 as a Bash call with run_in_background: true (not
             `&` or a redirect: the completion notice carries its output and exit code, and
             wakes you, so end your turn to wait; never a sleep loop over its output file). Act on
-            exit 3, report on exit 1. Pending checks are waited on the same way, or with a
-            `Monitor` until-loop on `gh pr checks` (deliver-ticket review-loop).
+            exit 3, report on exit 1. Pending checks are waited on the same way, or with one
+            `orch pr-wait` (deliver-ticket review-loop).
             A wait on a human review or another outside event reads the PR at most once every
             60 minutes, or not at all: end your turn or `ask`, and the notice comes through
             the lead. GitHub's GraphQL limit (5000 points per hour) is shared
@@ -157,13 +157,16 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             Edit files with the Edit and Write tools, never Bash (heredoc, `cat >`, `sed -i`, a
             python one-liner), even where the harness allows small shell edits: a Bash-made patch
             can pass tests that re-applying it with Edit shows broken. A formatter or generator
-            VERIFY names (`--write`, `--fix`) is a tool run, not a hand edit. Give each Bash act
-            that changes a file or its mode its own call, so a refusal names it. Never chain a
-            check or probe with other acts in one Bash call either: a refusal takes every act in
-            the call with it, and each of them then counts as refused. Read-only commands too run
-            one per call, a grep alternation is written `-E 'a|b'`, and no pattern holds `${`:
-            Claude Code cannot confirm that a chained or escaped command only reads, and stops it
-            on a permission prompt nobody answers. Hooks match the whole
+            VERIFY names (`--write`, `--fix`) is a tool run, not a hand edit. Give each act that
+            changes a file, a mode or outside state its own Bash call, so a refusal names it. Never
+            chain a check or probe with other acts in one Bash call either: a refusal takes every
+            act in the call with it, and each of them then counts as refused. Read-only commands
+            too run one per Bash call, a grep alternation is written `-E 'a|b'`, and no pattern
+            holds `${`: Claude Code cannot confirm that a chained or escaped command only reads,
+            and stops it on a permission prompt nobody answers. Send independent reads (Bash,
+            Read, Grep) and VERIFY commands together, several calls in one message, since each
+            model call re-sends the whole conversation; never two `orch heavy` runs. A call
+            cancelled because a sibling failed was not refused: resend it. Hooks match the whole
             command text, so text a hook may read as a command (a prompt for another agent CLI,
             a hook's test inputs) goes in a file written with the Write tool and passed on stdin
             (`codex exec - < prompt.md`) or named in a short inline line that says to read it;
@@ -174,7 +177,7 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             leave in place); list what you put there (checkouts, files, compose projects) in the report and tear it down
             before worker_done by moving that one named directory to the trash. A script's own
             temporary files go there too, never loose in the system temporary root.
-            No wrapper scripts for evidence: run the commands VERIFY names, one by one.
+            No wrapper scripts for evidence: run the commands VERIFY names.
             A subagent whose result you would only wait for runs in the foreground, so its report
             returns as the tool result. Never end a turn with background subagents as the only
             thing you wait on: their completion notice arrives as a prompt that a hook can drop,
@@ -255,18 +258,18 @@ HYGIENE     Read a screenshot (PNG) or a log longer than a few hundred lines thr
             subagent that returns a short verdict and the lines that matter, never with Read in
             this session. A stage worker (STAGE design, implement or review-fix) does not stay
             open for the next stage's instructions: when its ACCEPTANCE holds, it commits and pushes
-            its work, writes a one-page `handoff-<stage>.md` (what is done, what is left, the facts
-            the next stage needs) in SCOPE's temporary directory, and sends the stage report
+            its work, writes a one-page `handoff-<stage>.md` (what is done with its VERIFY output,
+            what is left, the facts the next stage needs) in SCOPE's temporary directory, and sends the stage report
             ("Context hygiene").
 REPORT      A stage worker: worker_done once, --outcome succeeded when this stage's ACCEPTANCE
-            holds (the ticket's acceptance and landing belong to the land stage). Body: what this
-            stage did, the VERIFY output you saw, the handoff file's path, what the next stage
-            starts from. Load end-session §7 first: its stage row closes only this session and
-            keeps the card for the next stage.
+            holds (the ticket's acceptance and landing belong to the land stage). Body: the handoff
+            file's path, one line on what this stage did, one verdict per ACCEPTANCE line. Load
+            end-session §7 first: its stage row closes only this session and keeps the card.
             The landing worker: worker_done once, after landing and main CI (or at READY under human-gate).
-            Body: what changed, what was verified and how, what remains. Include the PR URL,
-            merge commit, review rounds and who reviewed, the PR body's review-scope line (deliver-ticket §3), the VERIFY output you actually saw,
-            the main-CI run you read, and the findings with their proposed class. --outcome succeeded only
+            Body: what changed and what remains, the PR URL, merge commit, review rounds and who
+            reviewed, the main-CI run you read, one verdict per ACCEPTANCE line with the sticky
+            comment's link for its output (deliver-ticket §6 "Report once"), and the findings
+            with their proposed class. --outcome succeeded only
             when the ticket's acceptance criteria hold. Load end-session §7 before you send it:
             worker_done is one of the closing calls §7 picks, and the lead may release
             this terminal the moment it arrives.
@@ -311,7 +314,8 @@ WAITING     `ask` what you cannot decide. It returns at once: end your turn, and
             until it is answered.
 LINEAGE     As above.
 HYGIENE     As above.
-REPORT      worker_done once: what changed or what was found, the VERIFY output you saw, what remains.
+REPORT      worker_done once: what changed or what was found, the VERIFY output you saw (or its
+            link once posted), what remains.
             Load end-session §7 before you send it; it picks worker_done and the closing calls.
 KEEP        <optional, as above>
 ```

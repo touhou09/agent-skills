@@ -77,7 +77,7 @@ Then review by scope, not by vendor:
 - `ui-review` — the diff changes what people see
 
 Write in the PR body which of these the diff triggered and what ran; a triggered one you skipped
-gets its reason there; an Orca worker copies the line into its worker_done. A general review alone
+gets its reason there. A general review alone
 does not stand in for a triggered row. Each review above ends in a report: fold its findings in and go
 on to the next step in the same turn; a turn that ends on a review report leaves the ticket
 stalled with no one waiting for it.
@@ -179,8 +179,8 @@ whose comment lacks either.
 skipped step, a rate-limited reviewer and a real pass look identical in the checks list. Reading a failed run, and
 where logs and artifacts go (a scoped temporary directory outside git worktrees): [references/ship.md](references/ship.md) "Reading CI".
 
-**Report each check as VERIFIED, NOT VERIFIED or INCONCLUSIVE** — in 검증, the sticky comment
-and the completion comment. Inconclusive, or a pass on the wrong surface, is not a pass; name
+**Report each check as VERIFIED, NOT VERIFIED or INCONCLUSIVE** wherever it is named (§6
+"Report once"). Inconclusive, or a pass on the wrong surface, is not a pass; name
 it rather than rounding up. When something passes too easily, suspect how you observed it
 before crediting the system. A verdict holds only for the head it ran on: a commit, a rebase, or
 a merge of main after the run makes it stale, so rerun before you report it.
@@ -215,12 +215,10 @@ Then land it. How depends on where you run:
   review, and the lead's wake lands it once it is ready. After landing, the brief's REPORT is the
   end: `worker_done` with the evidence, and the session closes itself in that turn
   (`end-session` §7).
-- **A standalone card** merges its own verified PR unless the user set a hold. Under auto
-  mode that merge runs unasked only when the user's `autoMode.allow` has a rule for this
-  repository's merges; without one a refusal is reported, not retried in another form. A merge
-  procedure the ticket, the brief or the standing orders name (a merge queue, a landing order, an
-  exclusive lane) wins over merging at will. Before you merge, read
-  [references/merge.md](references/merge.md): when the PR is ready, a BLOCKED merge state, and when `--auto` is allowed.
+- **A standalone card** merges its own verified PR unless the user set a hold. Before you merge,
+  read [references/merge.md](references/merge.md): the auto-mode rule a merge needs, a merge
+  procedure that wins over merging at will, when the PR is ready, a BLOCKED merge state, and when
+  `--auto` is allowed.
 
 ```bash
 gh pr merge <n> --squash --delete-branch      # the merge method the repo allows; not for a stack, which lands with merge-async (§5)
@@ -240,17 +238,21 @@ criterion left open is not done, and the session stays open until that criterion
 user says to stop. In a repo that ships, the dev release, behaviour check and log read follow
 [references/post-merge-release.md](references/post-merge-release.md).
 
-Only then: move the ticket to done with a completion comment carrying the merge commit, the PR
-link, and each criterion with the evidence that it holds (`use-tracker`). Update the worklog
-(`use-notes`).
+Only then: move the ticket to done with its completion comment (`use-tracker`), and give the
+worklog one line that links it (`use-notes`).
+
+**Report once.** Check output has one full copy, the sticky comment (§5); `## 검증` names each
+check's path, method and verdict. The ticket's outcome (merge commit, PR link, each criterion's
+verdict, "남은 확인 사항") has the completion comment, or in a program the `worker_done` body the
+lead writes it from. Reasoning has the worklog or design note. Every other place gives a link and at
+most one line; only the user's own checks repeat, in the final report.
 
 **Say what the user should check themselves — without being asked.** First verify everything
 that can be verified, the merely tedious checks included. What is
 left for the user is what genuinely needs them — a judgment call you made on their behalf, how
 something feels to use, data or an account only they have, a decision the ticket left open.
 Name each one with the exact command or URL, and say why it is theirs. If nothing is left, say
-that too. The same list goes into the ticket's completion comment as "남은 확인 사항", so it
-survives this session.
+that too. The completion comment keeps the list ("Report once").
 
 **The completion comment does not end the turn** (outside a program; inside one, `worker_done`
 and `end-session` §7 do, and so they do for any Orca worker). In the same turn, without waiting for a new prompt, go to `handoff-ticket` §0 — what stays here, what becomes its own ticket, and which
