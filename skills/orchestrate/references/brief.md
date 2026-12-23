@@ -136,8 +136,8 @@ LAND        Load `deliver-ticket` with the Skill tool before the first edit: the
             --ticket <ID> --wait-minutes 50 as a Bash call with run_in_background: true (not
             `&` or a redirect: the completion notice carries its output and exit code, and
             wakes you, so end your turn to wait; never a sleep loop over its output file). Act on
-            exit 3, report on exit 1. Pending checks are waited on the same way, or with a
-            `Monitor` until-loop on `gh pr checks` (deliver-ticket review-loop).
+            exit 3, report on exit 1. Pending checks are waited on the same way, or with one
+            `orch pr-wait` (deliver-ticket review-loop).
             A wait on a human review or another outside event reads the PR at most once every
             60 minutes, or not at all: end your turn or `ask`, and the notice comes through
             the lead. GitHub's GraphQL limit (5000 points per hour) is shared
@@ -157,13 +157,15 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             Edit files with the Edit and Write tools, never Bash (heredoc, `cat >`, `sed -i`, a
             python one-liner), even where the harness allows small shell edits: a Bash-made patch
             can pass tests that re-applying it with Edit shows broken. A formatter or generator
-            VERIFY names (`--write`, `--fix`) is a tool run, not a hand edit. Give each Bash act
-            that changes a file or its mode its own call, so a refusal names it. Never chain a
-            check or probe with other acts in one Bash call either: a refusal takes every act in
-            the call with it, and each of them then counts as refused. Read-only commands too run
-            one per call, a grep alternation is written `-E 'a|b'`, and no pattern holds `${`:
-            Claude Code cannot confirm that a chained or escaped command only reads, and stops it
-            on a permission prompt nobody answers. Hooks match the whole
+            VERIFY names (`--write`, `--fix`) is a tool run, not a hand edit. Give each act that
+            changes a file, a mode or outside state its own Bash call, so a refusal names it. Never
+            chain a check or probe with other acts in one Bash call either: a refusal takes every
+            act in the call with it, and each of them then counts as refused. Read-only commands
+            too run one per Bash call, a grep alternation is written `-E 'a|b'`, and no pattern
+            holds `${`: Claude Code cannot confirm that a chained or escaped command only reads,
+            and stops it on a permission prompt nobody answers. Send independent reads and
+            VERIFY commands together, several calls in one message, since each model call re-sends the whole conversation; never two `orch heavy` runs. A call
+            cancelled because a sibling failed was not refused: resend it. Hooks match the whole
             command text, so text a hook may read as a command (a prompt for another agent CLI,
             a hook's test inputs) goes in a file written with the Write tool and passed on stdin
             (`codex exec - < prompt.md`) or named in a short inline line that says to read it;
@@ -172,9 +174,10 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             Write no file or script outside the worktree except under SCOPE's scratch root, its
             named temporary download directory, or the one refusal-report file below (which you
             leave in place); list what you put there (checkouts, files, compose projects) in the report and tear it down
-            before worker_done by moving that one named directory to the trash. A script's own
+            before worker_done by moving that one named directory to the trash (a stage worker before
+            STAGE land keeps only its handoff file, which the land worker trashes after landing). A script's own
             temporary files go there too, never loose in the system temporary root.
-            No wrapper scripts for evidence: run the commands VERIFY names, one by one.
+            No wrapper scripts for evidence: run the commands VERIFY names.
             A subagent whose result you would only wait for runs in the foreground, so its report
             returns as the tool result. Never end a turn with background subagents as the only
             thing you wait on: their completion notice arrives as a prompt that a hook can drop,
@@ -255,18 +258,18 @@ HYGIENE     Read a screenshot (PNG) or a log longer than a few hundred lines thr
             subagent that returns a short verdict and the lines that matter, never with Read in
             this session. A stage worker (STAGE design, implement or review-fix) does not stay
             open for the next stage's instructions: when its ACCEPTANCE holds, it commits and pushes
-            its work, writes a one-page `handoff-<stage>.md` (what is done, what is left, the facts
-            the next stage needs) in SCOPE's temporary directory, and sends the stage report
+            its work, writes a one-page `handoff-<stage>.md` (what is done with its VERIFY output,
+            what is left, the facts the next stage needs) in SCOPE's temporary directory, and sends the stage report
             ("Context hygiene").
 REPORT      A stage worker: worker_done once, --outcome succeeded when this stage's ACCEPTANCE
-            holds (the ticket's acceptance and landing belong to the land stage). Body: what this
-            stage did, the VERIFY output you saw, the handoff file's path, what the next stage
-            starts from. Load end-session §7 first: its stage row closes only this session and
-            keeps the card for the next stage.
+            holds (the ticket's acceptance and landing belong to the land stage). Body: the handoff
+            file's path, one line on what this stage did, one verdict per ACCEPTANCE line. Load
+            end-session §7 first: its stage row closes only this session and keeps the card.
             The landing worker: worker_done once, after landing and main CI (or at READY under human-gate).
-            Body: what changed, what was verified and how, what remains. Include the PR URL,
-            merge commit, review rounds and who reviewed, the PR body's review-scope line (deliver-ticket §3), the VERIFY output you actually saw,
-            the main-CI run you read, and the findings with their proposed class. --outcome succeeded only
+            Body: what changed and what remains, the PR URL, merge commit, review rounds and who
+            reviewed, the main-CI run you read, one verdict per ACCEPTANCE line with the sticky
+            comment's link, or the output a check outside that comment printed (deliver-ticket §6 "Report once"), and the findings
+            with their proposed class. --outcome succeeded only
             when the ticket's acceptance criteria hold. Load end-session §7 before you send it:
             worker_done is one of the closing calls §7 picks, and the lead may release
             this terminal the moment it arrives.
@@ -311,7 +314,8 @@ WAITING     `ask` what you cannot decide. It returns at once: end your turn, and
             until it is answered.
 LINEAGE     As above.
 HYGIENE     As above.
-REPORT      worker_done once: what changed or what was found, the VERIFY output you saw, what remains.
+REPORT      worker_done once: what changed or what was found, the VERIFY output you saw (or its
+            link once posted), what remains.
             Load end-session §7 before you send it; it picks worker_done and the closing calls.
 KEEP        <optional, as above>
 ```
@@ -412,7 +416,7 @@ CLOSE       Once the predicate holds and the program's Close is done: `end-sessi
 - **Lineage and supervision.** Every brief carries the LINEAGE row, so each card lands under the session that started it (orchestrator, then lead, then its workers). A brief whose unit must be supervised names the Run in its REPORT or PARENT line (`run:<id>`, the Run the session that will start it is bound to) and, for a lead, its START form. Start it from that Run's session: `skills-sync card` compares the brief's Run with the starting session's, and stops on no binding, another Run or no answer from Orca. A `/goal` card on purpose is `--card`; a handoff with no relation to this session is `--no-parent`.
 - A dependency is a context relay: paste the upstream worker's report into the downstream brief.
 - Direction in CONTEXT is labelled by origin. The owner's words are quoted verbatim as the owner's; a proposal of yours, a lead's or a reviewer's is labelled as such, never as the owner's recommendation. No advice on getting an act past a prompt, the classifier or a hook, even when the layer above calls it the owner's intent ("Refused acts").
-- **Context hygiene.** Two rules keep every session's context small; the HYGIENE row carries them to workers and leads, and SKILL.md "Stay answerable" to the layers above. Images and large logs: a PNG screenshot or a log longer than a few hundred lines is read by a one-shot background subagent that returns a short verdict and the lines that matter; the session that needs the answer never `Read`s the file itself. One session per stage: a worker session is never kept alive across stages with `--keep-open` and follow-up `send`s for hundreds or thousands of turns. Split such a ticket into stage briefs (the STAGE row): each design, implement or review-fix worker reports `succeeded` when its own stage's ACCEPTANCE holds, writes `handoff-<stage>.md`, and closes only its own session after `worker_done` (`end-session` §7, stage row); the card stays. The order on the card is: the stage worker sends `worker_done` and closes its session; you start the next stage as a new `worker-start` on the same card (`--worktree id:<its worktree>`) whose CONTEXT names the handoff file; only then do you `worker-release` the settled stage worker. Only the last brief, STAGE land, lands the PR and reports after main CI. Do not put a `KEEP` line in a stage brief to hold the card: `KEEP` keeps the session itself idle for a named task (`end-session` §7), which is what this rule forbids.
+- **Context hygiene.** Two rules keep every session's context small; the HYGIENE row carries them to workers and leads, and SKILL.md "Stay answerable" to the layers above. Images and large logs: as the HYGIENE row says, and the session that needs the answer never `Read`s the file itself. One session per stage: a worker session is never kept alive across stages with `--keep-open` and follow-up `send`s for hundreds or thousands of turns. Split such a ticket into stage briefs (the STAGE row): each design, implement or review-fix worker reports `succeeded` when its own stage's ACCEPTANCE holds, writes `handoff-<stage>.md`, and closes only its own session after `worker_done` (`end-session` §7, stage row); the card stays. The order on the card is: the stage worker sends `worker_done` and closes its session; you start the next stage as a new `worker-start` on the same card (`--worktree id:<its worktree>`) whose CONTEXT names the handoff file; only then do you `worker-release` the settled stage worker. Only the last brief, STAGE land, lands the PR and reports after main CI. Do not put a `KEEP` line in a stage brief to hold the card: `KEEP` keeps the session itself idle for a named task (`end-session` §7), which is what this rule forbids.
 - **Plan reuse with `KEEP`.** A worker closes its own session once it settles (`end-session` §7). A terminal or card you mean to give the next task needs a `KEEP` line naming that task; without one, a landed, clean card is gone by the time you read its `worker_done`.
 - Never resume-chain a brief. A retry gets a fresh brief with the consolidated scope.
 - A verifier unit on a high-blast-radius PR runs independently of the implementer using the configured agent. It reports PASS, PASS+NOTES or FAIL, with what it drove.

@@ -24,7 +24,8 @@ says how. They name Linear only for things outside the adapter (a `--linear-issu
 - **Scripts:** always `tracker.py`, never an MCP tool, a tracker CLI, or a tracker API.
 - **A write delegate:** hand every write (create, comment, label, transition, relate) to the
   agent the user's own instructions name, else `tracker.delegate_agent` in the config, else
-  `agent-skills:task-tracker`, with the facts and the evidence. Reads stay here. `"none"` writes
+  `agent-skills:task-tracker`, in one hand-off per batch, with the facts and links to
+  the evidence (`deliver-ticket` §6 "Report once"). Reads stay here. `"none"` writes
   in this session; so does the delegate itself, which never hands a write on.
 - **Site rules:** `tracker.rules_file` in `~/.claude/agent-skills.json` names a Markdown file of
   what holds for one tracker site only (project, status and transition ids, issue types, labels,

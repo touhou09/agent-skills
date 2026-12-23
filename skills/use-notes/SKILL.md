@@ -46,7 +46,8 @@ What it most often catches, because skill text reads like plain Markdown:
 - An appended section goes above a section the rules keep last (references).
 
 Hand every write to the store to the agent the user's own instructions name, else
-`notes.delegate_agent` in the config, else `agent-skills:notes-writer`, with the facts. Reads
+`notes.delegate_agent` in the config, else `agent-skills:notes-writer`, in one hand-off per
+batch, with the facts (links per `deliver-ticket` §6 "Report once"). Reads
 stay here. `"none"` writes in this session; so does the delegate itself. The
 agent reads the rules file itself on every run; a copy of the rules pasted into its definition
 goes stale.

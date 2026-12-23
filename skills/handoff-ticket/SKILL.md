@@ -142,5 +142,5 @@ skill for the state check, the command and the order inside
 the final turn. Which ending applies comes from `orca worktree current`, never from an
 assumption that this session is a card — `isMainWorktree: true` rules out `worktree rm`.
 In addition to what that skill asks for, the report names the cards you spawned (path,
-branch, handle) and any tickets you filed, and the same content must already be in the
-ticket's completion comment and the worklog before the command runs.
+branch, handle) and any tickets you filed; the tickets filed also get one line in the
+completion comment before the command runs (`deliver-ticket` §6 "Report once").
