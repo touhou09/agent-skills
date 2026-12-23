@@ -5,6 +5,7 @@ SHOW = pathlib.Path(__file__).resolve().parent / "show.py"
 tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / "a.py").write_text("import x\n\nclass Box:\n    size = 1\n\n    @staticmethod\n    def open(n):\n        return n\n\n\ndef other():\n    return Box.open(2)\n")
 (tmp / "b.ts").write_text("const a = 1;\nexport function load(id: string) {\n  if (id) {\n    return id;\n  }\n}\nconst b = load('x');\n")
+(tmp / "c.js").write_text("const x = load();\nfunction load() {\n  return 1;\n}\n")
 (tmp / "long.txt").write_text("".join(f"line {i}\n" for i in range(1, 501)))
 
 
@@ -19,6 +20,9 @@ assert "6\t    @staticmethod" in out and "8\t        return n" in out, out
 out = show("b.ts::load")
 assert out.startswith("### b.ts:2-6\n"), out  # brace span
 assert "6\t}" in out and "const b" not in out, out
+
+out = show("c.js::load")
+assert out.startswith("### c.js:2-4\n"), out  # the declaration, not an earlier call after a keyword
 
 out = show("a.py:1-2")
 assert out == "### a.py:1-2\n1\timport x\n2\t\n", repr(out)
