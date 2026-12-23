@@ -7,9 +7,9 @@ description: "Deliver a ticket end-to-end: PR, review, verify, merge, and releas
 
 ## 1. Plan
 
-**Route by size.** A ticket that is not trivial (§3) follows
-[references/stepwise.md](references/stepwise.md), whose design is the plan: this session
-coordinates, and fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
+**Route by size.** A non-trivial ticket (§3) follows
+[references/stepwise.md](references/stepwise.md); its design is the plan. This session
+coordinates; fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
 and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
 no design step, this session or one `implementer` builds it, one independent review (§3).
 
@@ -70,17 +70,16 @@ Then review by scope, not by vendor:
 
 Write in the PR body which of these the diff triggered and what ran; a triggered one you skipped
 gets its reason there. A general review alone
-does not stand in for a triggered row. Each review above ends in a report: fold its findings in and go
-on to the next step in the same turn; a turn that ends on a review report leaves the ticket
-stalled with no one waiting for it.
+does not stand in for a triggered row. Fold each review report's findings in and go on in the same
+turn; a turn that ends on a review report stalls the ticket with no one waiting.
 
 Every change needs a reviewer other than its author; the author's own reading is never the
 verdict. **Trivial** means all of these: about 20 changed lines or fewer, no auth, crypto,
 migration, concurrency, CI or public-contract change, and a test that covers it. A trivial
 change may use a focused independent review of the diff and relevant tests (record
 `subagent-review` when that is the source). Non-trivial changes need the full independent
-review evidence contract. Use available review tools appropriate
-to the scope; their command names and models are not requirements of this skill.
+review evidence contract. Use review tools that fit the scope;
+their command names and models are not requirements of this skill.
 Follow [references/independent-review.md](references/independent-review.md) for the evidence
 contract and unavailable-review handling.
 
@@ -89,7 +88,7 @@ Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on
 verdict, not your own reading of the diff, is what closes the review. **Three rounds is the cap**
 unless the ticket or the program's standing orders set another. The cap bounds rounds, never
 fixes: an Act-on finding from the last round is still fixed, and one more pass reviews only
-those fixes. What the cap ends is the stream of Consider items: past the cap they go into a
+those fixes. Past the cap, Consider items go into a
 "남은 검토" checklist in the PR body, each with its one-line reason, and become tickets only
 when they are reproduced defects (§2).
 

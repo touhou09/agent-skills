@@ -2,52 +2,55 @@
 
 The path for a non-trivial ticket (SKILL.md §1): one fresh `implementer` session per step.
 
-A session that an `orchestrate` brief started with a STAGE line runs only its stage: design =
-steps 1-2, implement = step 3, review-fix = one round of step 4, land = step 5. The brief's STAGE
-row says how stages hand over.
+A session an `orchestrate` brief started with a STAGE line runs only its stage: design = steps
+1-2, implement = 3, review-fix = one round of 4, land = 5; the brief's STAGE row says how stages
+hand over.
 
 ## Coordinator budget
 
-- About 15 calls for the whole ticket. No progress messages: report a blocker or the result.
-- Never open code, edit it or run tests yourself. Run implementers in the foreground, one after
-  another, and ask each for a reply under 120 words.
-- Each command takes one Bash call, with its output in `$OUT/<name>.log`. For a check or test, read
-  the exit code and the tail; for a review or design check, read every finding (its result file).
-- Read no other reference until the PR, then only the ones SKILL.md §5-§6 name. Exceptions, read when
-  their step comes: `independent-review.md` before the first check, `findings.md` at step 2. Implementers read `evidence.md` and `work-map.md`; you only name them.
+- About 15 calls per ticket. No progress messages; report a blocker or the result.
+- Never open or edit code or run tests. Run implementers in the foreground, one at a time, each
+  replying in under 120 words.
+- One Bash call per command, output to `$OUT/<name>.log`. Check or test: read the exit code and
+  tail. Review or design check: read every finding in its result file.
+- Read no other reference before the PR, then only those SKILL.md §5-§6 name. Exceptions:
+  `independent-review.md` before the first check, `findings.md` at step 2. Name `evidence.md` and
+  `work-map.md` to implementers; do not read them.
 
 ## Steps
 
-`$OUT` is a scratch folder outside the repository. `design.md` and `handoff.md` stay there until landing, and each step's prompt gives their paths (the exception to the cleanup in `orchestrate` references/brief.md).
+`$OUT` is a scratch folder outside the repository. `design.md` and `handoff.md` stay there until
+landing (an exception to the `orchestrate` brief.md cleanup); each prompt gives their paths.
 
-1. **Design.** One implementer that writes no code. It reads the ticket, the work map if the
-   repository has one, and the `evidence.md` procedure for a bug fix, refactor or claimed fix; it
-   opens the places they name and writes `$OUT/design.md` (under 70 lines): the behaviour per
-   acceptance line; every code path the change must reach, as `path::symbol` with the direction;
-   what must stay the same; the tests and where; 2 to 4 build steps that each fit 15 messages and
-   end with the show.py line that opens that step's code. A large or multi-part change adds a done
-   condition that can fail and the baseline check, and keeps its decisions with `show-me-your-work`.
+1. **Design.** One implementer that writes no code. It reads the ticket, any work map and, for a bug
+   fix, refactor or claimed fix, `evidence.md`; opens the places they name; writes `$OUT/design.md`
+   (under 70 lines): behaviour per acceptance line; every code path the change must reach, as
+   `path::symbol` with the direction; what must stay the same; tests and where; 2-4 build steps,
+   each fitting 15 messages and ending with the show.py line that opens its code. A large or
+   multi-part change adds a failable done condition and the baseline check, and keeps its
+   decisions with `show-me-your-work`.
 2. **Design check, before code.** An independent reviewer gets one line: "Follow
    <abs path of design-check.md>, part Check, with ticket <path> and design <path>". Append
    "Decisions after the check" to design.md. Accept an IN item with the smallest change that meets
-   the ticket. An OUT item is refused, not built: list it under "Left for later" and class it per
-   `findings.md`. If the decisions change the approach (where a check sits, what is stored, what is
-   removed), run part Recheck once and settle its IN items the same way.
-3. **Build.** One new implementer per step. One that returns with work left is followed by a new
-   one that continues from the handoff. An implementer that finds the design wrong stops; you
-   correct design.md and recheck once (step 2) before more code.
-4. **Review.** As SKILL.md §3 says, round cap included. Give the Act-on findings, with their text,
-   to one new implementer. The same problem in a second review is not patched again: an
-   implementer that writes no code corrects that part of design.md; if the approach changed, run
-   part Recheck once (step 2) before the build goes on.
+   the ticket. An OUT item is refused, not built: list it under "Left for later", classed per
+   `findings.md`. If they change the approach (where a check sits, what is stored, what is
+   removed), run part Recheck once; settle its IN items the same way.
+3. **Build.** One new implementer per step; work left goes to a new one through the handoff. An
+   implementer that finds the design wrong stops; correct design.md and recheck once (step 2)
+   before more code.
+4. **Review.** Per SKILL.md §3, round cap included. One new implementer gets the Act-on findings
+   with their text. The same problem in a second review is not patched again: a no-code
+   implementer corrects that part of design.md; a changed approach gets part Recheck once
+   before more build.
 5. **Land.** SKILL.md §4-§6.
 
-Every review and check here follows `independent-review.md` unchanged, including its data-sharing
-limit and running no product code.
+Every review and check follows `independent-review.md` unchanged, data-sharing limit and no
+product code included.
 
 ## Implementer prompt
 
-Only: the files to read first, in one message (ticket, work map area, `$OUT/design.md`,
-`$OUT/handoff.md`); show.py with its absolute path (SKILL.md §1); `OUT`; the test command and
-the full check through `orch heavy`; the commit rules; this step's outcome, acceptance lines and checks. Under an `orchestrate`
-brief, also the brief's refused-act paragraph, verbatim, and this step's SCOPE and FORBIDDEN lines.
+Only: files to read first, in one message (ticket, work map area, `$OUT/design.md`,
+`$OUT/handoff.md`); show.py by absolute path (SKILL.md §1); `OUT`; the test command and the full
+check through `orch heavy`; the commit rules; this step's outcome, acceptance lines and checks.
+Under an `orchestrate` brief, also the brief's refused-act paragraph, verbatim, and this step's
+SCOPE and FORBIDDEN lines.
