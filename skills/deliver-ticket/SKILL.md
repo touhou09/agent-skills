@@ -241,7 +241,7 @@ user says to stop. In a repo that ships, the dev release, behaviour check and lo
 Only then: move the ticket to done with its completion comment (`use-tracker`), and give the
 worklog one line that links it (`use-notes`).
 
-**Report once.** Check output has one full copy, the sticky comment (§5); `## 검증` names each
+**Report once.** Check results have one record, the sticky comment (§5); `## 검증` names each
 check's path, method and verdict. The ticket's outcome (merge commit, PR link, each criterion's
 verdict, "남은 확인 사항") has the completion comment, or in a program the `worker_done` body the
 lead writes it from. Reasoning has the worklog or design note. Every other place gives a link and at
