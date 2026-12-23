@@ -1,4 +1,4 @@
-<!-- translated-from: 69701a3b441f0a114ddf8151041ee1d6d7a681e8 -->
+<!-- translated-from: 9d7658e45276fad8e8ef5f2226fd172c628a336c -->
 # Skill catalog
 
 This page covers the 32 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 7 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
@@ -55,7 +55,7 @@ Which skill owns a PR, and who merges it:
 ### deliver-ticket (formerly `ship-pr`)
 - **When:** From before the first multi-file edit until the ticket is done. Creating, updating and merging PRs ("pr 작성까지" (up to writing the PR), "머지까지 진행해줘" (take it all the way to the merge)), releases, answering review comments, independent reviews, "동작확인" (check that it works), "내가 확인할 거 있어?" (anything I need to check?), "이 티켓 끝내줘" (finish this ticket), and stack work all belong here.
 - **What it does:**
-  - **Plan:** It doesn't enter plan mode or wait for approval. The ticket gets a single plan comment (edited when the plan changes); progress goes in the worklog and the result in a completion comment. For big migrations or multi-step changes it writes the phases and a done condition before the first edit and keeps decisions with `show-me-your-work`. It calls other skills depending on the shape of the work: `architect` (→ `arena`) for design decisions that are hard to undo, `how` for unfamiliar code, and `why` for code whose reason is unclear.
+  - **Plan:** It doesn't enter plan mode or wait for approval. The ticket gets a single plan comment (edited when the plan changes); progress goes in the worklog and the result in a completion comment. A non-trivial ticket follows `references/stepwise.md`: this session coordinates without opening code (about 15 calls), and a fresh `implementer` session takes each step: design, design check, build. An out-of-scope finding from the check is not built, a changed approach is checked once more before code, and the same problem in two reviews goes back to the design instead of a second patch. A trivial ticket takes a short path without a design step. It calls other skills depending on the shape of the work: `architect` (→ `arena`) for design decisions that are hard to undo, `how` for unfamiliar code, and `why` for code whose reason is unclear.
   - **Build:** Only on a worktree branch. Non-trivial logic isn't committed without a runnable test. A bug starts with a failing reproduction test. Anything found outside the scope is fixed in this diff, filed as a follow-up ticket, or only noted in the worklog.
   - **Evidence rules:**
     - Every line that ships needs runtime evidence, and changes that came from a disproved hypothesis are reverted.
@@ -67,7 +67,7 @@ Which skill owns a PR, and who merges it:
     - Before review, `prune-comments` cleans up the comments in the diff.
     - Even a trivial diff goes through a reviewer who isn't the author (the `/code-review` subagent).
     - Use an independent review suited to the change; record the reviewed SHA, evidence and limits. See `references/independent-review.md`.
-    - Findings are sorted into Act on / Consider / Noted / Dismissed. It repeats for up to 5 rounds until no Act on is left, and any remaining Consider items go in the PR body.
+    - Findings are sorted into Act on / Consider / Noted / Dismissed. It repeats for up to 3 rounds until no Act on is left, and any remaining Consider items go in the PR body.
   - **Commits:** Small, in an order that tells the story. For a bug the failing test comes before the fix; for a refactor the deletion comes before the new shape.
   - **Before pushing:** Runs the whole test suite and E2E. Backends are checked with the CLI or curl and UIs with browser automation, and heavy runs go through `orch heavy`.
   - **PR body:** A briefing, not a lab notebook. It's written as Why / Scope / Trade-offs / Impact / Verification, and the verification section is never skipped. Squash bodies run about 40 lines, titles follow Conventional Commits, and the prose follows `write-plainly`. For Linear tickets the PR is attached with `orca linear attach` instead of `Closes #n`. Per-section rules and the stack procedure are in `references/pull-request.md`.
