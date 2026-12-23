@@ -111,7 +111,7 @@ report the old and new sha and the backup branch.
 
 Before pushing, run **both**:
 
-- the test suite, the whole of it through `orch heavy - -- <command>` (run with
+- the test suite, the whole of it through `orch heavy - -- <command>` (run
   in the foreground with the Bash `timeout` at 600000, since it may wait for a slot; background
   it only when it can really run longer, then end the turn); a single test file runs bare
 - an E2E check against a running system (a local compose stack, image build, E2E or headless
