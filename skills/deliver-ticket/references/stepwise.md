@@ -13,7 +13,8 @@ row says how stages hand over.
   another, and ask each for a reply under 120 words.
 - Each check or review command takes one Bash call, with its output in `$OUT/<name>.log`; read
   only the exit code and the tail.
-- Read no other reference until the PR, then only the ones SKILL.md §5-§6 name. Implementers read `evidence.md` and `work-map.md`; you only name them.
+- Read no other reference until the PR, then only the ones SKILL.md §5-§6 name. Exceptions, read when
+  their step comes: `independent-review.md` before the first check, `findings.md` at step 2. Implementers read `evidence.md` and `work-map.md`; you only name them.
 
 ## Steps
 
@@ -47,4 +48,5 @@ limit and running no product code.
 
 Only: the files to read first, in one message (ticket, work map area, `$OUT/design.md`,
 `$OUT/handoff.md`); show.py with its absolute path (SKILL.md §1); `OUT`; the test command and
-the full check through `orch heavy`; the commit rules; this step's outcome, acceptance lines and checks.
+the full check through `orch heavy`; the commit rules; this step's outcome, acceptance lines and checks. Under an `orchestrate`
+brief, also the brief's refused-act paragraph, verbatim, and this step's SCOPE and FORBIDDEN lines.

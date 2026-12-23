@@ -4,19 +4,21 @@ import re
 import sys
 from pathlib import Path
 
+from show import span  # same symbol lookup as show.py, Class.method included
+
 LIMIT = 6000  # characters per area file: a worker reads it on every step
 
 
 def check(repo: Path, text: str) -> list[str]:
     bad = []
-    for ref in re.findall(r"`([\w./-]+\.\w+(?:::[^`]+)?)`", text):
+    for ref in re.findall(r"`([\w./-]+(?:::[^`]+)?)`", text):
         path, _, symbol = ref.partition("::")
         if "/" not in path:
             continue
         file = repo / path
-        if not file.is_file():
+        if not (file.is_file() if symbol else file.exists()):
             bad.append(f"no file: {path}")
-        elif symbol and not re.search(rf"(?<!\w){re.escape(symbol)}(?!\w)", file.read_text(encoding="utf-8")):
+        elif symbol and not span(file, file.read_text(encoding="utf-8").splitlines(), symbol):
             bad.append(f"no symbol: {ref}")
     if len(text) > LIMIT:
         bad.append(f"too long: {len(text)} > {LIMIT} characters")

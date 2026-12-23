@@ -25,7 +25,10 @@ def span(path: Path, lines: list[str], sym: str) -> tuple[int, int] | None:
             deco = [d.lineno for d in getattr(hit, "decorator_list", [])]
             return min([hit.lineno, *deco]), hit.end_lineno
     word = rf"(?<!\w){re.escape(sym)}(?!\w)"
-    define = rf"(?:function|const|let|class|interface|type|enum|def|test|it|describe)\b.*{word}"
+    define = (rf"\b(?:function\*?|const|let|var|class|interface|type|enum|def)\s+{word}"  # declared name
+              rf"|^\s*(?:(?:export|default|async|static|public|private|protected|readonly)\s+)*{word}"
+              rf"\s*(?:=(?!=)|\([^;]*\)\s*(?::[^;{{]*)?\{{)"  # name = ... / method(...) {
+              rf"|\b(?:test|it|describe)\s*\(\s*['\"`][^'\"`]*{word}")  # test title
     start = next((i for i, x in enumerate(lines) if re.search(define, x)), None)
     if start is None:  # not a definition: show the lines around the first use
         use = next((i for i, x in enumerate(lines) if re.search(word, x)), None)
@@ -39,23 +42,24 @@ def span(path: Path, lines: list[str], sym: str) -> tuple[int, int] | None:
     return start + 1, min(len(lines), start + 40)
 
 
-left = TOTAL
-for ref in sys.argv[1:]:
-    m = re.fullmatch(r"(.+?)(?:::(.+)|:(\d+)-(\d+))", ref)
-    path = Path(m[1]) if m else None
-    if not path or not path.is_file():
-        print(f"### {ref}: no such place")
-        continue
-    lines = path.read_text(encoding="utf-8").splitlines()
-    at = span(path, lines, m[2]) if m[2] else (int(m[3]), int(m[4]))
-    if not at:
-        print(f"### {ref}: symbol not found")
-        continue
-    a, b = at
-    if left <= 0:
-        print(f"### {ref}: skipped, {TOTAL} lines per call already shown")
-        continue
-    end = min(b, a + PER - 1, a + left - 1, len(lines))
-    print(f"### {path}:{a}-{b}" + (f" (shown to {end})" if end < b else ""))
-    print("\n".join(f"{i}\t{lines[i - 1]}" for i in range(a, end + 1)))
-    left -= max(0, end - a + 1)
+if __name__ == "__main__":
+    left = TOTAL
+    for ref in sys.argv[1:]:
+        m = re.fullmatch(r"(.+?)(?:::(.+)|:(\d+)-(\d+))", ref)
+        path = Path(m[1]) if m else None
+        if not path or not path.is_file():
+            print(f"### {ref}: no such place")
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        at = span(path, lines, m[2]) if m[2] else (int(m[3]), int(m[4]))
+        if not at:
+            print(f"### {ref}: symbol not found")
+            continue
+        a, b = at
+        if left <= 0:
+            print(f"### {ref}: skipped, {TOTAL} lines per call already shown")
+            continue
+        end = min(b, a + PER - 1, a + left - 1, len(lines))
+        print(f"### {path}:{a}-{b}" + (f" (shown to {end})" if end < b else ""))
+        print("\n".join(f"{i}\t{lines[i - 1]}" for i in range(a, end + 1)))
+        left -= max(0, end - a + 1)
