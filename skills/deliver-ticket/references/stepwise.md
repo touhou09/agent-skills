@@ -11,8 +11,8 @@ row says how stages hand over.
 - About 15 calls for the whole ticket. No progress messages: report a blocker or the result.
 - Never open code, edit it or run tests yourself. Run implementers in the foreground, one after
   another, and ask each for a reply under 120 words.
-- Each check or review command takes one Bash call, with its output in `$OUT/<name>.log`; read
-  only the exit code and the tail.
+- Each command takes one Bash call, with its output in `$OUT/<name>.log`. For a check or test, read
+  the exit code and the tail; for a review or design check, read every finding (its result file).
 - Read no other reference until the PR, then only the ones SKILL.md §5-§6 name. Exceptions, read when
   their step comes: `independent-review.md` before the first check, `findings.md` at step 2. Implementers read `evidence.md` and `work-map.md`; you only name them.
 
@@ -38,7 +38,8 @@ row says how stages hand over.
    correct design.md and recheck once (step 2) before more code.
 4. **Review.** As SKILL.md §3 says, round cap included. Give the Act-on findings, with their text,
    to one new implementer. The same problem in a second review is not patched again: an
-   implementer that writes no code corrects that part of design.md, and the build goes on from it.
+   implementer that writes no code corrects that part of design.md; if the approach changed, run
+   part Recheck once (step 2) before the build goes on.
 5. **Land.** SKILL.md §4-§6.
 
 Every review and check here follows `independent-review.md` unchanged, including its data-sharing
