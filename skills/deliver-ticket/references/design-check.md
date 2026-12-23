@@ -1,7 +1,8 @@
 # Design check
 
 The prompts for the read-only design check in `stepwise.md` step 2. The ticket and design paths
-are on the line that names this file. Run no product code; the data-sharing limit in
+are on the line that names this file; the coordinator saves the answer to `$OUT/design-check.md`
+(part Recheck: `$OUT/design-recheck.md`). Run no product code; the data-sharing limit in
 `independent-review.md` applies.
 
 ## Check

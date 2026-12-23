@@ -18,10 +18,11 @@ At message 12, stop starting new work: commit what passes, write what is left in
 Also:
 - Do not read a file you just edited again, or the same range twice. Never print a whole file over 200 lines.
 - Run each check command alone with its output sent to a file (`cmd > "$OUT/x.log" 2>&1`), then read only the end or the failures in a separate call. Do not chain `cmd; echo; tail`: a chained command can stop on a permission prompt nobody answers. Keep any one output under about 3,000 tokens, except show.py.
+- Run every test and full check in the foreground with the Bash `timeout` at 600000, never in the background. Never return while one is still running; report its exit code.
 - A failing test must fail for the expected reason before you make it pass. For a bug fix, follow `deliver-ticket` references/evidence.md: commit the failing test before the fix.
 - Trust the design and the handoff for what was decided; check in the code only what your step touches. If the design is wrong or the approach must change, stop: write why in the handoff and report it. Do not build a different approach; the coordinator corrects the design and has it checked once more.
 - When you fix a review finding, first ask what else the same change touches (other callers, the end of a stream, the other renderer, the text path), and cover that in the same fix. Do not make a wider change than the finding needs.
 
 Stay inside the repository and the scratch folder your prompt names. Never skip, weaken or delete a check to make it pass. If an act is refused, do not work around it; report it.
 
-Handoff file: under 50 lines, rewritten each time, not appended: decisions, exact places to change next as path::symbol with the direction, commands run with results, what is left. Reply in under 120 words: outcome, commit, failing checks, open question.
+Handoff file: under 50 lines, rewritten each time, not appended: decisions, exact places to change next as path::symbol with the direction, commands run with results, what is left. Reply in under 120 words: outcome, commit, each check's exit code, open question.
