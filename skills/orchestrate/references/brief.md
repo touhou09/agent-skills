@@ -163,9 +163,8 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             act in the call with it, and each of them then counts as refused. Read-only commands
             too run one per Bash call, a grep alternation is written `-E 'a|b'`, and no pattern
             holds `${`: Claude Code cannot confirm that a chained or escaped command only reads,
-            and stops it on a permission prompt nobody answers. Send independent reads (Bash,
-            Read, Grep) and VERIFY commands together, several calls in one message, since each
-            model call re-sends the whole conversation; never two `orch heavy` runs. A call
+            and stops it on a permission prompt nobody answers. Send independent reads and
+            VERIFY commands together, several calls in one message, since each model call re-sends the whole conversation; never two `orch heavy` runs. A call
             cancelled because a sibling failed was not refused: resend it. Hooks match the whole
             command text, so text a hook may read as a command (a prompt for another agent CLI,
             a hook's test inputs) goes in a file written with the Write tool and passed on stdin
@@ -175,7 +174,8 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             Write no file or script outside the worktree except under SCOPE's scratch root, its
             named temporary download directory, or the one refusal-report file below (which you
             leave in place); list what you put there (checkouts, files, compose projects) in the report and tear it down
-            before worker_done by moving that one named directory to the trash. A script's own
+            before worker_done by moving that one named directory to the trash (a stage worker before
+            STAGE land keeps it for its handoff file). A script's own
             temporary files go there too, never loose in the system temporary root.
             No wrapper scripts for evidence: run the commands VERIFY names.
             A subagent whose result you would only wait for runs in the foreground, so its report
@@ -268,7 +268,7 @@ REPORT      A stage worker: worker_done once, --outcome succeeded when this stag
             The landing worker: worker_done once, after landing and main CI (or at READY under human-gate).
             Body: what changed and what remains, the PR URL, merge commit, review rounds and who
             reviewed, the main-CI run you read, one verdict per ACCEPTANCE line with the sticky
-            comment's link for its output (deliver-ticket §6 "Report once"), and the findings
+            comment's link (deliver-ticket §6 "Report once"), and the findings
             with their proposed class. --outcome succeeded only
             when the ticket's acceptance criteria hold. Load end-session §7 before you send it:
             worker_done is one of the closing calls §7 picks, and the lead may release

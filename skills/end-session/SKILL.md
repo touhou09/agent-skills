@@ -23,8 +23,8 @@ already exist where it survives:
 - Every ticket this session touched → `use-tracker` "Reconcile", so none is left behind its PR
   or deploy. The ticket linked to this card → final state (moved to completed, or left
   `started` in review with the PR link) and a completion comment with "남은 확인 사항".
-- The project's worklog (`use-notes`) → one line on what this session did that links the
-  ticket or PR (`deliver-ticket` §6 "Report once").
+- The project's worklog (`use-notes`) → one line on this session, linking the ticket or
+  PR (`deliver-ticket` §6 "Report once").
 - No ticket (a local diagnosis, a probe) → the worklog line is enough. Do not file a ticket
   just to close it.
 - The ticket has a parent epic → re-check its exit condition (principle **Work to an Exit
