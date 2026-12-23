@@ -2035,7 +2035,14 @@ def pr_wake(repo, n, head, seen, until_merged, nonce):
     was_ready = "ready" in seen
     seen.discard("ready")
     out = []
-    current = not head or v["headRefOid"] == head  # a push GitHub has not shown yet: its checks are the old head's
+    if v["headRefOid"] == head:
+        seen.add("head shown")
+    # Until GitHub shows the expected head, the checks are the old head's; after that, a newer push is followed.
+    current = not head or "head shown" in seen
+    rollup = {}  # a rerun keeps the failed attempt in the rollup: each check's latest attempt counts
+    for c in sorted(v["statusCheckRollup"], key=lambda c: c.get("startedAt") or ""):
+        rollup[(c.get("workflowName"), c.get("name") or c.get("context"))] = c
+    v["statusCheckRollup"] = list(rollup.values())
     if current and v["mergeable"] == "CONFLICTING":
         out.append((5, f"CONFLICT {v['url']} conflicts with its base"))
     for t, c in [] if first else new:
@@ -2047,7 +2054,7 @@ def pr_wake(repo, n, head, seen, until_merged, nonce):
     no_actions = lambda: not gh_json("api", f"repos/{repo}/actions/workflows?per_page=1")["total_count"]
     # ponytail: no check and no Actions workflow reads as a repository without CI; CI elsewhere that has
     # not posted its first status yet looks the same for one poll.
-    if pending == ["no CI checks reported yet"] and no_actions():
+    if current and not v["statusCheckRollup"] and no_actions():
         pending = []
     for c in v["statusCheckRollup"] if failed else []:
         if not ci_summary([c])[0]:
@@ -2086,12 +2093,13 @@ def cmd_pr_wait(argv):
     interval, deadline = float(opt(argv, "--interval", "60")), time.monotonic() + 60 * float(opt(argv, "--timeout-min", "120"))
     seen, nonce, why = set(), os.urandom(4).hex(), "no poll"
     while True:
+        before = set(seen)
         try:
             code, why = pr_wake(repo, int(n), head, seen, "--until-merged" in argv, nonce)
         except SystemExit as e:
             if not TRANSIENT.search(str(e.code)):
                 raise
-            code, why = None, f"GitHub: {str(e.code)[:200]}"
+            code, why, seen = None, f"GitHub: {str(e.code)[:200]}", before  # what this poll saw is news again
         if code is not None:
             print(why)
             sys.exit(code)

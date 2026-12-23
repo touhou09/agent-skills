@@ -22,6 +22,8 @@ elif a[:2] == ["api", "graphql"]:
     print(json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": {
         "nodes": snap.get("threads", []), "pageInfo": {"hasPreviousPage": snap.get("more", False)}}}}}}))
 elif a[:2] == ["api", "repos/o/r/actions/workflows?per_page=1"]:
+    if snap.get("wf_down"):
+        sys.exit("net/http: TLS handshake timeout")
     print(json.dumps({"total_count": snap.get("workflows", 1)}))
 elif a[:2] == ["run", "list"]:
     if snap.get("runs") == "403":
@@ -145,10 +147,10 @@ code, out, err = wait([{"pr": pr(state="CLOSED")}])
 assert code == 7 and out.startswith("CLOSED"), (code, out, err)
 
 # Two checks share a name across workflows: the failed one's run is reported, not the first one's.
-dup = [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/70/job/1"},
-       {"name": "a=b", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/71/job/1"},
-       {"name": "test", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/77/job/2"},
-       {"name": "a=b", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/78/job/2"}]
+dup = [{"name": "test", "workflowName": "A", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/70/job/1"},
+       {"name": "a=b", "workflowName": "A", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/r/actions/runs/71/job/1"},
+       {"name": "test", "workflowName": "B", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/77/job/2"},
+       {"name": "a=b", "workflowName": "B", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/r/actions/runs/78/job/2"}]
 code, out, err = wait([{"pr": pr(dup)}])
 assert code == 3 and "run 77" in out and "run 78" in out and "run 70" not in out and "run 71" not in out, (code, out, err)
 assert "job 2\tlog line 499" in out, out  # the failed job's own log
@@ -178,6 +180,23 @@ assert code == 8, (code, out, err)
 # The wait never sleeps past the timeout.
 code, out, err = wait([{"pr": pr(PENDING)}, {"pr": pr(state="MERGED")}], "--interval", "3600", t="0.02")
 assert code == 8, (code, out, err)  # and no poll after the deadline
+
+# A CI rerun on the same head: only each check's latest attempt counts.
+old_try = {"name": "test", "workflowName": "CI", "status": "COMPLETED", "conclusion": "FAILURE",
+           "startedAt": "2026-01-01T00:00:00Z", "detailsUrl": "https://github.com/o/r/actions/runs/77/job/2"}
+new_try = dict(old_try, conclusion="SUCCESS", startedAt="2026-01-01T01:00:00Z", detailsUrl="https://github.com/o/r/actions/runs/77/job/3")
+code, out, err = wait([{"pr": pr([new_try, old_try])}])
+assert code == 0, (code, out, err)
+# Once GitHub has shown the expected head, a later push (someone else's) is followed, not ignored.
+code, out, err = wait([{"pr": pr(PENDING)}, {"pr": pr(RED, head="h2")}])
+assert code == 3, (code, out, err)
+# A check whose name matches the empty-rollup reason is still a pending check.
+code, out, err = wait([{"pr": pr([{"context": "no CI checks reported yet", "state": "PENDING"}]), "runs": [], "workflows": 0}], t="0.02")
+assert code == 8, (code, out, err)
+# A hiccup after a new thread was seen does not lose it.
+code, out, err = wait([{"pr": pr([])}, {"pr": pr([]), "threads": [thread("T1", "C1")], "wf_down": True},
+                       {"pr": pr([]), "threads": [thread("T1", "C1")]}])
+assert code == 4, (code, out, err)
 
 # A GitHub hiccup is retried in silence.
 code, out, err = wait([{"pr": pr(PENDING)}, {"down": True}, {"pr": pr(state="MERGED")}])
