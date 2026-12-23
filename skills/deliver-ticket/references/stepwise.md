@@ -1,8 +1,6 @@
 # Stepwise delivery
 
-The path for a non-trivial ticket (SKILL.md §1). This session coordinates; the plugin's
-`implementer` agent opens and changes code, one fresh session per step. Every call re-sends the
-whole conversation, so short sessions in a row cost less than one long one.
+The path for a non-trivial ticket (SKILL.md §1): one fresh `implementer` session per step.
 
 A session that an `orchestrate` brief started with a STAGE line runs only its stage: design =
 steps 1-2, implement = step 3, review-fix = one round of step 4, land = step 5. The brief's STAGE
@@ -15,8 +13,7 @@ row says how stages hand over.
   another, and ask each for a reply under 120 words.
 - Each check or review command takes one Bash call, with its output in `$OUT/<name>.log`; read
   only the exit code and the tail.
-- Read no other reference until the PR: then `pull-request.md`, and `merge.md` only for a
-  standalone merge. Implementers read `evidence.md` and `work-map.md`; you only name them.
+- Read no other reference until the PR, then only the ones SKILL.md §5-§6 name. Implementers read `evidence.md` and `work-map.md`; you only name them.
 
 ## Steps
 
@@ -48,7 +45,6 @@ limit and running no product code.
 
 ## Implementer prompt
 
-Only: the files to read first, in one message (ticket, work map area, `$OUT/design.md` and
-`$OUT/handoff.md` when they exist); the show.py command with its absolute path (SKILL.md §1);
-`OUT`; the test command and the full check through `orch heavy`; the commit rules; and this step's
-outcome, acceptance lines and checks.
+Only: the files to read first, in one message (ticket, work map area, `$OUT/design.md`,
+`$OUT/handoff.md`); show.py with its absolute path (SKILL.md §1); `OUT`; the test command and
+the full check through `orch heavy`; the commit rules; this step's outcome, acceptance lines and checks.

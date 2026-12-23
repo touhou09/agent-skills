@@ -7,23 +7,21 @@ description: "Deliver a ticket end-to-end: PR, review, verify, merge, and releas
 
 ## 1. Plan
 
-Non-trivial work — multi-file changes, architectural decisions, ambiguous scope — is planned
-before the first edit. **Planning is not a checkpoint: do not enter plan mode and do not wait
-for approval.** Write the plan where it stays readable — a comment on the ticket, the PR body,
-the worklog — and start. The ticket, or the `/goal` that opened the card, is the approval for
-exactly what it says. On the ticket that is one plan comment, edited if the plan changes, and
-the move to `started`. Past that the ticket gets only the milestone lines (`use-tracker`,
-"Milestones") and the completion comment (§6); progress goes to the worklog.
+**Route by size.** A ticket that is not trivial (§3) follows
+[references/stepwise.md](references/stepwise.md), whose design is the plan: this session
+coordinates, and fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
+and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
+no design step, this session or one `implementer` builds it, one independent review (§3).
+
+**Planning is not a checkpoint: do not enter plan mode and do not wait for approval.** The
+ticket, or the `/goal` that opened the card, is the approval for exactly what it says. On the
+ticket the plan is one comment, edited if it changes, and the move to `started`; past that only
+the milestone lines (`use-tracker`, "Milestones") and the completion comment (§6). Progress goes
+to the worklog.
 
 If the scope turns out materially different from the ticket, do not stop: it still fits one
 reviewable PR, or you split the ticket (§5) and say so. Ask only when a decision is genuinely
 blocked (`AskUserQuestion` with concrete options), then keep going.
-
-**Route by size.** A ticket that is not trivial (§3) follows
-[references/stepwise.md](references/stepwise.md): this session coordinates, and fresh `implementer`
-sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
-and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
-no design step, this session or one `implementer` builds it, one independent review (§3).
 
 Pick skills by the shape of the work:
 
@@ -43,20 +41,12 @@ test** written alongside the change and actually run. A bug fix starts from a te
 the failure and fails before the fix — watch it fail, then make it pass (`tdd`,
 [Fix Root Causes](../principles/references/principle-fix-root-causes.md)).
 
-**Evidence decides what ships.**
-
-- Every shipped line traces to runtime evidence. A change that "might help" is a hypothesis;
-  when the evidence refutes it, revert what it motivated.
-- Reproduce a bug on the surface the user saw it on (browser automation for anything in a browser) and
-  confirm the fix there. A unit test shows branch behavior, not that the bug is gone.
-- A refactor pins behavior before any structure moves. Type check and lint are not a pin. If the
-  diff does not lower reader load somewhere, revert it.
-- If an open PR or a merged commit already claims the fix, verify it instead of writing a
-  competing one.
-
-A bug fix, a refactor, and a claimed existing fix each have a procedure in
-[references/evidence.md](references/evidence.md). Read the one that matches before the first
-edit (stepwise: the design implementer does).
+**Evidence decides what ships.** Every shipped line traces to runtime evidence. A change that
+"might help" is a hypothesis; when the evidence refutes it, revert what it motivated. A bug fix
+(reproduced and confirmed on the surface the user saw it on), a refactor (behavior pinned before
+structure moves) and a fix an open PR or merged commit already claims (verified, not competed
+with) each have a procedure in [references/evidence.md](references/evidence.md). Read the one
+that matches before the first edit.
 
 **Findings outside the ticket.** Work turns up things the ticket did not ask for — a latent
 bug, a missing validation, a contract inconsistency. Decide yourself, at the moment you find
