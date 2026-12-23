@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-from show import span  # same symbol lookup as show.py, Class.method included
+from show import span  # same symbol lookup as show.py, Class.method included; definitions only
 
 LIMIT = 6000  # characters per area file: a worker reads it on every step
 
@@ -18,7 +18,7 @@ def check(repo: Path, text: str) -> list[str]:
         file = repo / path
         if not (file.is_file() if symbol else file.exists()):
             bad.append(f"no file: {path}")
-        elif symbol and not span(file, file.read_text(encoding="utf-8").splitlines(), symbol):
+        elif symbol and not span(file, file.read_text(encoding="utf-8").splitlines(), symbol, use=False):
             bad.append(f"no symbol: {ref}")
     if len(text) > LIMIT:
         bad.append(f"too long: {len(text)} > {LIMIT} characters")

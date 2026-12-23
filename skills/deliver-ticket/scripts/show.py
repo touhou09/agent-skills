@@ -10,7 +10,7 @@ from pathlib import Path
 PER, TOTAL = 90, 360  # lines per place, lines per call
 
 
-def span(path: Path, lines: list[str], sym: str) -> tuple[int, int] | None:
+def span(path: Path, lines: list[str], sym: str, use: bool = True) -> tuple[int, int] | None:
     if path.suffix == ".py":
         parts, body = sym.split("."), ast.parse("\n".join(lines)).body
         hit = None
@@ -30,9 +30,9 @@ def span(path: Path, lines: list[str], sym: str) -> tuple[int, int] | None:
               rf"\s*(?:=(?!=)|\([^;]*\)\s*(?::[^;{{]*)?\{{)"  # name = ... / method(...) {
               rf"|\b(?:test|it|describe)\s*\(\s*['\"`][^'\"`]*{word}")  # test title
     start = next((i for i, x in enumerate(lines) if re.search(define, x)), None)
-    if start is None:  # not a definition: show the lines around the first use
-        use = next((i for i, x in enumerate(lines) if re.search(word, x)), None)
-        return None if use is None else (max(1, use - 3), min(len(lines), use + 12))
+    if start is None:  # not a definition: show the lines around the first use, if allowed
+        at = next((i for i, x in enumerate(lines) if use and re.search(word, x)), None)
+        return None if at is None else (max(1, at - 3), min(len(lines), at + 12))
     depth, opened = 0, False
     for i in range(start, len(lines)):
         depth += sum(lines[i].count(c) for c in "{([") - sum(lines[i].count(c) for c in "})]")

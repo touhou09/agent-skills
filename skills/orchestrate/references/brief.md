@@ -177,7 +177,8 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             named temporary download directory, or the one refusal-report file below (which you
             leave in place); list what you put there (checkouts, files, compose projects) in the report and tear it down
             before worker_done by moving that one named directory to the trash (a stage worker before
-            STAGE land keeps only its handoff file, which the land worker trashes after landing). A script's own
+            STAGE land keeps `design.md` and its handoff file, whose paths the next stage's prompt gives,
+            until the land worker trashes them after landing: `deliver-ticket` references/stepwise.md). A script's own
             temporary files go there too, never loose in the system temporary root.
             No wrapper scripts for evidence: run the commands VERIFY names.
             A subagent whose result you would only wait for runs in the foreground, so its report

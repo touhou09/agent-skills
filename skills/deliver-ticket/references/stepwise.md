@@ -18,7 +18,7 @@ row says how stages hand over.
 
 ## Steps
 
-`$OUT` is a scratch folder outside the repository. `design.md` and `handoff.md` stay there until landing.
+`$OUT` is a scratch folder outside the repository. `design.md` and `handoff.md` stay there until landing, and each step's prompt gives their paths (the exception to the cleanup in `orchestrate` references/brief.md).
 
 1. **Design.** One implementer that writes no code. It reads the ticket, the work map if the
    repository has one, and the `evidence.md` procedure for a bug fix, refactor or claimed fix; it
