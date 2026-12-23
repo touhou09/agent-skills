@@ -7,24 +7,24 @@ description: "Deliver a ticket end-to-end: PR, review, verify, merge, and releas
 
 ## 1. Plan
 
-Non-trivial work — multi-file changes, architectural decisions, ambiguous scope — is planned
-before the first edit. **Planning is not a checkpoint: do not enter plan mode and do not wait
-for approval.** Write the plan where it stays readable — a comment on the ticket, the PR body,
-the worklog — and start. The ticket, or the `/goal` that opened the card, is the approval for
-exactly what it says. On the ticket that is one plan comment, edited if the plan changes, and
-the move to `started`. Past that the ticket gets only the milestone lines (`use-tracker`,
-"Milestones") and the completion comment (§6); progress goes to the worklog.
+**Route by size.** A non-trivial ticket (§3) follows
+[references/stepwise.md](references/stepwise.md); its design is the plan. This session
+coordinates; fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
+and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
+no design step, this session or one `implementer` builds it, one independent review (§3).
 
-Reading the repo can change the picture. If the scope turns out to be materially different from
-the ticket, do not stop: either it still fits one reviewable PR, or you split the ticket (§5) and
-say so. Ask only when a decision is genuinely blocked — `AskUserQuestion` with concrete options,
-then keep going.
+**Planning is not a checkpoint: do not enter plan mode and do not wait for approval.** The
+ticket, or the `/goal` that opened the card, is the approval for exactly what it says. On the
+ticket the plan is one comment, edited if it changes, and the move to `started`; past that only
+the milestone lines (`use-tracker`, "Milestones") and the completion comment (§6). Progress goes
+to the worklog.
 
-Pick the procedure by the shape of the work:
+If the scope turns out materially different from the ticket, do not stop: it still fits one
+reviewable PR, or you split the ticket (§5) and say so. Ask only when a decision is genuinely
+blocked (`AskUserQuestion` with concrete options), then keep going.
 
-- A large migration, an ambitious multi-part change, or work the user will review after stepping
-  away → before the first edit, write the phases, a done condition that can fail and the baseline
-  check, and keep the decision trail with `show-me-your-work`; each unit still goes through §2–§6.
+Pick skills by the shape of the work:
+
 - A one-way-door design decision (a public contract, a schema, a module boundary others will
   build on) → `architect`, which runs `arena` and publishes its plan page without waiting for
   answers.
@@ -41,20 +41,12 @@ test** written alongside the change and actually run. A bug fix starts from a te
 the failure and fails before the fix — watch it fail, then make it pass (`tdd`,
 [Fix Root Causes](../principles/references/principle-fix-root-causes.md)).
 
-**Evidence decides what ships.**
-
-- Every shipped line traces to runtime evidence. A change that "might help" is a hypothesis;
-  when the evidence refutes it, revert what it motivated.
-- Reproduce a bug on the surface the user saw it on (browser automation for anything in a browser) and
-  confirm the fix there. A unit test shows branch behavior, not that the bug is gone.
-- A refactor pins behavior before any structure moves. Type check and lint are not a pin. If the
-  diff does not lower reader load somewhere, revert it.
-- If an open PR or a merged commit already claims the fix, verify it instead of writing a
-  competing one.
-
-A bug fix, a refactor, and a claimed existing fix each have a procedure in
-[references/evidence.md](references/evidence.md). Read the one that matches before the first
-edit.
+**Evidence decides what ships.** Every shipped line traces to runtime evidence. A change that
+"might help" is a hypothesis; when the evidence refutes it, revert what it motivated. A bug fix
+(reproduced and confirmed on the surface the user saw it on), a refactor (behavior pinned before
+structure moves) and a fix an open PR or merged commit already claims (verified, not competed
+with) each have a procedure in [references/evidence.md](references/evidence.md). Read the one
+that matches before the first edit.
 
 **Findings outside the ticket.** Work turns up things the ticket did not ask for — a latent
 bug, a missing validation, a contract inconsistency. Decide yourself, at the moment you find
@@ -78,26 +70,25 @@ Then review by scope, not by vendor:
 
 Write in the PR body which of these the diff triggered and what ran; a triggered one you skipped
 gets its reason there. A general review alone
-does not stand in for a triggered row. Each review above ends in a report: fold its findings in and go
-on to the next step in the same turn; a turn that ends on a review report leaves the ticket
-stalled with no one waiting for it.
+does not stand in for a triggered row. Fold each review report's findings in and go on in the same
+turn; a turn that ends on a review report stalls the ticket with no one waiting.
 
 Every change needs a reviewer other than its author; the author's own reading is never the
 verdict. **Trivial** means all of these: about 20 changed lines or fewer, no auth, crypto,
 migration, concurrency, CI or public-contract change, and a test that covers it. A trivial
 change may use a focused independent review of the diff and relevant tests (record
 `subagent-review` when that is the source). Non-trivial changes need the full independent
-review evidence contract. Use available review tools appropriate
-to the scope; their command names and models are not requirements of this skill.
+review evidence contract. Use review tools that fit the scope;
+their command names and models are not requirements of this skill.
 Follow [references/independent-review.md](references/independent-review.md) for the evidence
 contract and unavailable-review handling.
 
 Sort every finding the way `interrogate`'s `references/lead-judgment.md` does — Act on,
 Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on finding. That
-verdict, not your own reading of the diff, is what closes the review. **Five rounds is the cap**
+verdict, not your own reading of the diff, is what closes the review. **Three rounds is the cap**
 unless the ticket or the program's standing orders set another. The cap bounds rounds, never
 fixes: an Act-on finding from the last round is still fixed, and one more pass reviews only
-those fixes. What the cap ends is the stream of Consider items: past the cap they go into a
+those fixes. Past the cap, Consider items go into a
 "남은 검토" checklist in the PR body, each with its one-line reason, and become tickets only
 when they are reproduced defects (§2).
 
@@ -120,8 +111,9 @@ report the old and new sha and the backup branch.
 
 Before pushing, run **both**:
 
-- the test suite, the whole of it through `orch heavy - -- <command>` (run with
-  `run_in_background`, since it may wait for a slot); a single test file runs bare
+- the test suite, the whole of it through `orch heavy - -- <command>` (run
+  in the foreground with the Bash `timeout` at 600000, since it may wait for a slot; background
+  it only when it can really run longer, then end the turn); a single test file runs bare
 - an E2E check against a running system (a local compose stack, image build, E2E or headless
   browser run goes through `orch heavy - -- <command>`, which caps such runs machine-wide so
   parallel cards do not starve the machine; the pressure hook denies a whole suite, an E2E or a
