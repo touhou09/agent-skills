@@ -33,8 +33,8 @@ From the open PR to ready: all CI checks green and all review threads resolved.
 - A verdict describes one head. After merging main in or rebasing, re-run the suite and the E2E
   check at the new head before landing, and update the sticky comment; a green check from the
   old head says nothing about the new one.
-- After each push, run `orch pr-wait <owner>/<repo>#<pr>` once, as a Bash call with
-  `run_in_background`, and end your turn. Its exit wakes you with what needs you; check nothing
+- After each push or CI rerun, run `orch pr-wait <owner>/<repo>#<pr>` once, as a Bash call
+  with `run_in_background`, and end your turn. Its exit wakes you with what needs you; check nothing
   in between.
 
 ## When someone else merges

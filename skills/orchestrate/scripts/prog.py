@@ -1999,7 +1999,7 @@ def cmd_land_check(argv):
 
 
 THREADS_Q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){"
-             "reviewThreads(first:100){nodes{id isResolved path comments(last:1){nodes{id author{login} body url}}}}}}}")
+             "reviewThreads(last:100){pageInfo{hasPreviousPage} nodes{id isResolved path comments(last:1){nodes{id author{login} body url}}}}}}}")
 
 
 def untrusted(text, nonce, limit=1500):
@@ -2010,15 +2010,16 @@ def pr_wake(repo, n, head, seen, until_merged, nonce):
     """(exit code, report) once PR n needs its session, else None. `seen` holds the review ids and the last
     comment ids of unresolved threads from earlier polls; the first poll only fills it."""
     v = gh_json("pr", "view", str(n), "--repo", repo, "--json",
-                "state,headRefOid,mergeable,statusCheckRollup,reviews,mergeCommit,url")
+                "state,headRefOid,mergeable,reviewDecision,statusCheckRollup,reviews,mergeCommit,url")
     if v["state"] == "MERGED":
         return 6, f"MERGED {v['url']} merge commit {(v.get('mergeCommit') or {}).get('oid')}"
     if v["state"] == "CLOSED":
         return 7, f"CLOSED {v['url']} without a merge"
     o, r = repo.split("/")
-    # ponytail: first 100 threads only; page reviewThreads if a PR ever carries more.
-    threads = gh_json("api", "graphql", "-F", f"o={o}", "-F", f"r={r}", "-F", f"n={n}", "-f", f"query={THREADS_Q}")
-    threads = [t for t in threads["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"] if not t["isResolved"]]
+    # ponytail: the newest 100 threads; past them it never says READY. Page reviewThreads if that ever bites.
+    page = gh_json("api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}", "-f", f"query={THREADS_Q}")
+    page = page["data"]["repository"]["pullRequest"]["reviewThreads"]
+    threads = [t for t in page["nodes"] if not t["isResolved"]]
     keys = {c["id"]: (t, c) for t in threads for c in t["comments"]["nodes"]}
     keys.update({x["id"]: (None, x) for x in v.get("reviews") or [] if x.get("id")})
     first, new = not seen, [keys[k] for k in keys if k not in seen]
@@ -2029,20 +2030,30 @@ def pr_wake(repo, n, head, seen, until_merged, nonce):
         out.append((5, f"CONFLICT {v['url']} conflicts with its base"))
     for t, c in [] if first else new:
         if t or c.get("state") == "CHANGES_REQUESTED":
-            what = f"thread on {t['path']}" if t else "review CHANGES_REQUESTED"
-            out.append((4, f"REVIEW {what} by {(c.get('author') or {}).get('login')} {c.get('url', '')}\n"
-                           + untrusted(c.get("body") or "", nonce)))
+            what = f"path: {t['path']}" if t else "review: CHANGES_REQUESTED"
+            out.append((4, "REVIEW " + ("thread" if t else "CHANGES_REQUESTED") + "\n" + untrusted(
+                f"{what}\nby: {(c.get('author') or {}).get('login')} {c.get('url', '')}\n\n{c.get('body') or ''}", nonce)))
     failed, pending, _ = ci_summary(v["statusCheckRollup"]) if current else ([], ["old head"], [])
-    for name in [f.split("=")[0] for f in failed]:
-        url = next(c.get("detailsUrl") or c.get("targetUrl") or "" for c in v["statusCheckRollup"] if (c.get("name") or c.get("context")) == name)
-        run_id = url.split("/actions/runs/")[1].split("/")[0] if "/actions/runs/" in url else None
+    for c in v["statusCheckRollup"] if failed else []:
+        if not ci_summary([c])[0]:
+            continue
+        url = c.get("detailsUrl") or c.get("targetUrl") or ""
+        run_id = url.split("/actions/runs/")[1].split("/")[0] if "/actions/runs/" in url else ""
+        run_id = run_id if run_id.isdigit() else ""
         log = run(["gh", "run", "view", run_id, "--repo", repo, "--log-failed"], check=False).stdout if run_id else ""
         tail = "\n".join(line[:300] for line in log.splitlines()[-30:])
-        out.append((3, f"CHECK FAILED {name} run {run_id or '-'} {url}" + (f"\n{untrusted(tail, nonce, 12000)}" if tail else "")))
+        out.append((3, f"CHECK FAILED run {run_id or '-'}\n" + untrusted(
+            f"check: {c.get('name') or c.get('context')}\n{url}\n\n{tail}", nonce, 12000)))
     if out:
         out.sort(key=lambda x: [5, 4, 3].index(x[0]))
         return out[0][0], "\n".join(text for _, text in out)
-    if not until_merged and current and not failed and not pending and not threads and not runs_unfinished(repo, head or v["headRefOid"]):
+    if until_merged or not current or failed or pending or threads or page["pageInfo"]["hasPreviousPage"] \
+            or v["mergeable"] != "MERGEABLE" or v.get("reviewDecision") == "CHANGES_REQUESTED":
+        return None
+    busy = runs_unfinished(repo, v["headRefOid"])
+    if busy == ["no workflow run at the head yet"] and not gh_json("api", f"repos/{repo}/actions/workflows?per_page=1")["total_count"]:
+        busy = []  # CI outside GitHub Actions: no run will ever show up
+    if not busy:
         return 0, f"READY {v['url']} head {v['headRefOid'][:8]}: every check green, no unresolved thread"
     return None
 
@@ -2068,7 +2079,7 @@ def cmd_pr_wait(argv):
         if time.monotonic() >= deadline:
             print(f"TIMEOUT {argv[0]}: nothing needed the session (expected head {head[:8] or '-'})")
             sys.exit(8)
-        time.sleep(interval)
+        time.sleep(max(0, min(interval, deadline - time.monotonic())))
 
 
 def cmd_landed(argv):
