@@ -194,8 +194,8 @@ tracker's template calls it. Each criterion was written with the way to check it
 way and keep the output.
 
 Getting there starts with the PR. Opening a PR does not start a separate babysit: you, the
-owner, follow it through until **all CI checks are green and all review threads are resolved**
-(`gh pr checks` / `gh pr view`). In a program the lead schedules any babysitting of the
+owner, follow it through until **all CI checks are green and all review threads are resolved**.
+In a program the lead schedules any babysitting of the
 frontier; you still own your PR to landing, or to the REPORT that hands it to the lead.
 
 **The review loop** — conflicts, then review threads, then CI, one push per batch, the lowest
@@ -231,9 +231,8 @@ On a standalone card, merging is yours to do; no need to ask. Ask first only whe
 said they wanted to look at this one themselves, or when the state is off-script — a check that
 keeps flaking, a thread you resolved on the author's behalf, a migration you cannot roll back.
 
-- **Someone else merges** — a fork PR, or a maintainer who lands it themselves. Do not end the
-  turn waiting: watch it as [references/review-loop.md](references/review-loop.md) describes,
-  and continue here when it merges.
+- **Someone else merges** — a fork PR, or a maintainer who lands it themselves. Wait for it as
+  [references/review-loop.md](references/review-loop.md) describes, and continue here when it merges.
 
 After the merge commit is confirmed, finish whatever the ticket still asks for — a release, a
 deploy, a migration run, a verification that only makes sense on main. A merged PR with a

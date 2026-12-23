@@ -33,18 +33,16 @@ From the open PR to ready: all CI checks green and all review threads resolved.
 - A verdict describes one head. After merging main in or rebasing, re-run the suite and the E2E
   check at the new head before landing, and update the sticky comment; a green check from the
   old head says nothing about the new one.
-- Wait with `Monitor` running an until-loop on `gh pr checks` / `gh pr view`, not a
-  hand-written watcher script or a sleep loop.
+- After each push, run `orch pr-wait <owner>/<repo>#<pr>` once, as a Bash call with
+  `run_in_background`, and end your turn. Its exit wakes you with what needs you; check nothing
+  in between.
 
 ## When someone else merges
 
 A fork PR to a repo you can only read, or a maintainer who lands it themselves. Once the PR is
-ready, do not end the turn waiting. Watch it: a `Monitor` until-loop on
-`gh pr view <n> --json state,mergedAt,mergeCommit,reviewDecision,latestReviews`, or
-`ScheduleWakeup` under `/loop`, no more often than the wait rule in `orchestrate`'s
-`references/brief.md` LAND allows ("A wait on a human review"). Give the watch a timeout and stop it
-when the session ends. Wake on a merge, a close, or a new review; `CHANGES_REQUESTED` sends you
-back to the loop above.
+ready, wait the same way with `--until-merged --interval 3600 --timeout-min 1440` (the wait rule
+in `orchestrate`'s `references/brief.md` LAND: "A wait on a human review"). A new thread or
+`CHANGES_REQUESTED` sends you back to the loop above.
 
 A merge detected this way is where §6 continues, not the end: confirm the merge commit, read
 main's CI log for it, check the linked issue's state and `stateReason`, then walk the criteria.
