@@ -11,8 +11,8 @@ hand over.
 - About 15 calls per ticket. No progress messages; report a blocker or the result.
 - Never open or edit code or run tests. Every Agent call passes `run_in_background: false`;
   async_launched means the session lacks `CLAUDE_CODE_FORK_SUBAGENT=0`: ask for a restart with
-  it, and stop. Implementers run one at a time. A first round with two reviewers starts both in
-  one message, so the turn resumes once.
+  it, and stop. Implementers run one at a time. Two first-round reviewers start in one
+  message, so the turn resumes once.
 - One foreground Bash call per command, `timeout: 600000`, output to `$OUT/<name>.log`; read the
   exit code and tail. A Codex review or design check:
   `python3 <show.py dir, §1>/review.py "$OUT" <name> "<prompt>"`, no redirect; it
@@ -38,20 +38,20 @@ landing (an exception to the `orchestrate` brief.md cleanup); each prompt gives 
    <abs path of design-check.md>, part Check, with ticket <path> and design <path>" (review.py name
    `design-check`; part Recheck: `design-recheck`, plus the printed result path). Append
    "Decisions after the check" to design.md. Accept an IN item with the smallest change that meets
-   the ticket. An OUT item is refused, not built: list it under "Left for later", classed per
-   `findings.md`. If they change the approach (where a check sits, what is stored, what is
-   removed), run part Recheck once; settle its IN items the same way.
+   the ticket. An OUT item is refused, not built: list it with its reason (a DROP too) under
+   "Left for later", classed per `findings.md`. If they change the approach (where a check sits,
+   what is stored, what is removed), run part Recheck once; settle its IN items the same way.
 3. **Build.** One new implementer per step; work left goes to a new one through the handoff. An
    implementer that finds the design wrong stops; correct design.md and recheck once (step 2)
    before more code. The last build step also runs `prune-comments` over the branch diff,
    commits, and only then runs the full check.
 4. **Review.** Per SKILL.md §3, round cap included. Add each refused finding with its reason to
-   design.md "Decisions after the check"; a round-2 review prompt adds only: "Facts:
+   design.md "Decisions after the check"; each later review prompt adds only: "Facts:
    <design.md path>, Decisions after the check and Left for later; repeat one only on new evidence
-   against its reason." One new implementer gets the Act-on findings with their text, each
-   `path:line` as `path:<line-20>-<line+20>` (from 1), at most 8 per show.py call. The same problem in a second review is not patched again: a no-code
-   implementer corrects that part of design.md; a changed approach gets part Recheck once
-   before more build.
+   against its reason." One new implementer gets each Act-on finding's text, each
+   `path:line` as `path:<line-20>-<line+20>` (from 1), at most 8 per show.py call. The same
+   problem in a second review is not patched again: a no-code implementer corrects that part of
+   design.md; a changed approach gets part Recheck once first.
 5. **Land.** SKILL.md §4-§6. Repeat the full check only if code changed after step 3's run.
 
 ## Implementer prompt
