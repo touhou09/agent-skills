@@ -70,7 +70,7 @@ def widen(path: Path, lines: list[str], a: int, b: int) -> tuple[int, int]:
 
 class Printer:
     def __init__(self) -> None:
-        self.left, self.seen = TOTAL, set()
+        self.left, self.seen, self.rc = TOTAL, set(), 0
 
     def say(self, text: str) -> None:
         self.left -= len(text) + 1
@@ -102,9 +102,13 @@ class Printer:
         print("".join(out), end="")
 
     def name(self, sym: str) -> None:
-        found = subprocess.run(["git", "grep", "-nIwF", "-e", sym.split(".")[-1]], capture_output=True, text=True,
-                               errors="replace").stdout.splitlines()
-        hits = [h.split(":", 2) for h in found if h.count(":") >= 2]
+        found = subprocess.run(["git", "grep", "-nIwFz", "-e", sym.split(".")[-1]], capture_output=True, text=True,
+                               errors="replace")
+        if found.returncode > 1:  # 1 = no match
+            self.say(f"### {sym}: search failed: {found.stderr.strip()[:300]}")
+            self.rc = 1
+            return
+        hits = [h.split("\0", 2) for h in found.stdout.split("\n") if h.count("\0") >= 2]
         if not hits:
             self.say(f"### {sym}: no such name in tracked files")
             return
@@ -149,14 +153,19 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--log"]:
         sys.exit(log(*sys.argv[2:4]))
     printer = Printer()
-    for ref in sys.argv[1:]:
+    refs = sys.argv[1:]
+    for n, ref in enumerate(refs):
+        if printer.left < 800:
+            print(f"### {len(refs) - n} places not shown, the output is full; open them in another call:",
+                  " ".join(refs[n:])[:800])
+            break
         m = re.fullmatch(r"(.+?)(?:::(.+)|:(\d+)(?:-(\d+))?)", ref)
         if not m and re.fullmatch(r"[\w$.]+", ref) and not ("." in ref and Path(ref).is_file()):
             printer.name(ref)
             continue
         path = Path(m[1]) if m else None
         if not path or not path.is_file():
-            print(f"### {ref}: no such place")
+            printer.say(f"### {ref}: no such place")
             continue
         lines = path.read_text(encoding="utf-8").splitlines()
         if m[2]:
@@ -167,6 +176,7 @@ if __name__ == "__main__":
             if not m[4] and at == (a, b):  # one line outside a function
                 at = a - 15, b + 15
         if not at:
-            print(f"### {ref}: symbol not found")
+            printer.say(f"### {ref}: symbol not found")
             continue
         printer.place(path, lines, *at)
+    sys.exit(printer.rc)

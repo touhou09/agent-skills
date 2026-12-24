@@ -1,4 +1,5 @@
 """Tests for show.py on files in a temp dir. Run: python3 test_show.py"""
+import os
 import pathlib, subprocess, sys, tempfile
 
 SHOW = pathlib.Path(__file__).resolve().parent / "show.py"
@@ -68,6 +69,15 @@ assert "rec.py:182:    deep()" in show("deep"), show("deep")[-300:]
 assert "### docs/d.py:1-2\n" in show("docs")
 out = show("many", "wide.txt:1-150", "load")  # headers and notices count too
 assert len(out) < 30000 and " more definitions of many: docs/many" in out, (len(out), out[-600:])
+
+(tmp / "docs/한:글.py").write_text("def hangul():\n    pass\n")  # git quotes such a path unless -z
+subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+assert "### docs/한:글.py:1-2\n" in show("hangul")
+out = show("wide.txt:1-150", "wide.txt:151-300", *[f"missing/{'x' * 60}{i}.py:1" for i in range(400)])
+assert len(out) < 30000 and "places not shown, the output is full" in out, (len(out), out[-300:])
+r = subprocess.run([sys.executable, str(SHOW), "load"], cwd=tmp, capture_output=True, text=True,
+                   env={**os.environ, "GIT_DIR": str(tmp / "nowhere")})
+assert r.returncode and "search failed" in r.stdout and "no such name" not in r.stdout, r  # not "no uses"
 
 
 # --log <exit code> <file>: the code, and the part of the log that says why; the code is passed on.
