@@ -11,8 +11,8 @@ hand over.
 - About 15 calls per ticket. No progress messages; report a blocker or the result.
 - Never open or edit code or run tests. Every Agent call passes `run_in_background: false`;
   async_launched means the session lacks `CLAUDE_CODE_FORK_SUBAGENT=0`: ask for a restart with
-  it, and stop. Implementers run one at a time. Two first-round reviewers start in one
-  message, so the turn resumes once.
+  it, and stop. Implementers run one at a time. One reviewer by default; two first-round
+  reviewers start in one message.
 - One foreground Bash call per command, `timeout: 600000`, output to `$OUT/<name>.log`; read the
   exit code and tail. A Codex review or design check:
   `python3 <show.py dir, §1>/review.py "$OUT" <name> "<prompt>"`, no redirect; it
