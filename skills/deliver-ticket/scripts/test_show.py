@@ -34,10 +34,51 @@ out = show("long.txt::line 7")  # not a definition: lines around the first use
 assert out.startswith("### long.txt:3-18\n") and "7\tline 7" in out, out
 
 out = show("long.txt:1-200")  # PER cap
-assert out.startswith("### long.txt:1-200 (shown to 90)\n") and out.count("\n") == 91, out
+assert out.startswith("### long.txt:1-200 (shown to 150)\n") and out.count("\n") == 151, out
 
-out = show(*[f"long.txt:{i * 100 + 1}-{i * 100 + 90}" for i in range(5)])  # TOTAL cap: 360 lines per call
-assert "### long.txt:301-390\n" in out and "### long.txt:401-490: skipped, 360 lines per call already shown" in out, out
-assert sum(1 for x in out.splitlines() if not x.startswith("###")) == 360, out
+(tmp / "wide.txt").write_text(("한" * 200 + "\n") * 500)  # over the size the Bash tool saves to a file instead of printing
+out = show("wide.txt:1-150", "wide.txt:201-350", "a.py:1-2")
+assert len(out) < 30000 and "### wide.txt:201-350: skipped, " in out and "1\timport x" in out, out[-300:]
+
+# A range or a line inside a Python function opens the whole function; the same lines are printed once.
+assert show("a.py:7-7").startswith("### a.py:6-8\n") and show("a.py:12").startswith("### a.py:11-12\n")
+out = show("a.py:7", "a.py::Box.open", "a.py:8-8")
+assert out.count("return n") == 1 and out.count("already shown") == 2, out
+assert show("long.txt:100").startswith("### long.txt:85-115\n")
+(tmp / "big.py").write_text("def big():\n" + "    x = 1\n" * 300)
+assert show("big.py:100-110").startswith("### big.py:100-110\n")  # too long to open whole
+(tmp / "broken.py").write_text("def f(:\n    pass\n")
+assert show("broken.py:1-2").startswith("### broken.py:1-2\n")
+
+# A bare name: its definitions, then the lines that use it, from the files git tracks.
+subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+subprocess.run(["git", "add", "a.py", "b.ts", "c.js"], cwd=tmp, check=True)
+out = show("load")
+assert "### b.ts:2-6\n" in out and "### c.js:2-4\n" in out, out
+assert "### uses of load:\nb.ts:7:const b = load('x');\nc.js:1:const x = load();\n" in out, out
+assert show("nowhere") == "### nowhere: no such name in tracked files\n"
+
+
+# --log <exit code> <file>: the code, and the part of the log that says why; the code is passed on.
+def log(code, text=None):
+    f = tmp / "run.log"
+    f.unlink(missing_ok=True)
+    if text is not None:
+        f.write_text(text)
+    r = subprocess.run([sys.executable, str(SHOW), "--log", code, str(f)], capture_output=True, text=True)
+    return r.returncode, r.stdout
+
+
+noise = "".join(f"ok {i}\n" for i in range(500))
+code, out = log("0", noise + "Ran 500 tests\n")
+assert code == 0 and "exit 0" in out and "Ran 500 tests" in out and "ok 400\n" not in out, out
+code, out = log("3", "ok\nFAIL: test_a\nTraceback\nAssertionError: 1 != 2\n" + noise + "FAILED (failures=1)\n")
+assert code == 3 and "exit 3" in out and "AssertionError: 1 != 2" in out and "FAILED (failures=1)" in out, out
+assert "ok 250\n" not in out, out
+code, out = log("1", "Error: " + "x" * 90000 + "\n" + "Error: y\n" * 5000)
+assert code == 1 and len(out) < 12000, len(out)
+code, out = log("1")  # an earlier command of the chain failed, so this one never ran
+assert code == 1 and "not run" in out, out
+assert log("0")[0] == 1  # a pass without a log is no evidence
 
 print("test_show: ok")
