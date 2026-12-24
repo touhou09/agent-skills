@@ -8,8 +8,8 @@ description: "Deliver a ticket end-to-end: PR, review, verify, merge, and releas
 ## 1. Plan
 
 **Route by size.** A non-trivial ticket (§3) follows
-[references/stepwise.md](references/stepwise.md); its design is the plan. This session
-coordinates; fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
+[references/stepwise.md](references/stepwise.md); its design is the plan. Read it,
+`references/independent-review.md` and the ticket in one call (a ticket ID: look it up first). This session coordinates; fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
 and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
 no design step, this session or one `implementer` builds it, one independent review (§3).
 
@@ -48,8 +48,7 @@ structure moves) and a fix an open PR or merged commit already claims (verified,
 with) each have a procedure in [references/evidence.md](references/evidence.md). Read the one
 that matches before the first edit.
 
-**Findings outside the ticket.** Work turns up things the ticket did not ask for — a latent
-bug, a missing validation, a contract inconsistency. Decide yourself, at the moment you find
+**Findings outside the ticket.** Work turns up things the ticket did not ask for. Decide yourself, at the moment you find
 it, and never end a turn on "말씀 주시면 티켓으로 만들겠습니다": fix it here when it fits this diff and the
 ticket's scope, else class it NOW, LATER or DROP against the exit condition; inside a program, file nothing and
 put each finding with its proposed class in the `worker_done` body. The classes, what each files and what to
@@ -78,14 +77,11 @@ verdict. **Trivial** means all of these: about 20 changed lines or fewer, no aut
 migration, concurrency, CI or public-contract change, and a test that covers it. A trivial
 change may use a focused independent review of the diff and relevant tests (record
 `subagent-review` when that is the source). Non-trivial changes need the full independent
-review evidence contract. Use review tools that fit the scope;
-their command names and models are not requirements of this skill.
-Follow [references/independent-review.md](references/independent-review.md) for the evidence
+review evidence contract. Follow [references/independent-review.md](references/independent-review.md) for the evidence
 contract and unavailable-review handling.
 
 Sort every finding the way `interrogate`'s `references/lead-judgment.md` does — Act on,
-Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on finding. That
-verdict, not your own reading of the diff, is what closes the review. **Three rounds is the cap**
+Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on finding. **Three rounds is the cap**
 unless the ticket or the program's standing orders set another. The cap bounds rounds, never
 fixes: an Act-on finding from the last round is still fixed, and one more pass reviews only
 those fixes. Past the cap, Consider items go into a
@@ -144,7 +140,7 @@ the check that a review request really added the reviewer: [references/ship.md](
 `type(scope): subject`. The rules for each section are in
 [references/pull-request.md](references/pull-request.md).
 
-**One ticket, one PR.** A ticket never spans two PRs: if the work will not review as a single
+**One ticket, one PR.** If the work will not review as a single
 PR, split the ticket — the other half becomes its own ticket with its own PR. The reverse is
 fine: one PR may close several tickets when the diff is inseparable. List every ticket id in
 the body.
@@ -181,11 +177,10 @@ a merge of main after the run makes it stale, so rerun before you report it.
 
 **Done = every acceptance criterion on the ticket is met.** Not merge-ready, not PR-opened, and
 not merged either: the merge is usually one of the criteria, never by itself the definition.
-Re-read the ticket at this point and walk its acceptance-criteria section — whatever the
-tracker's template calls it. Each criterion was written with the way to check it, so check it that
+Re-read the ticket at this point and walk its acceptance-criteria section. Each criterion was written with the way to check it, so check it that
 way and keep the output.
 
-Getting there starts with the PR. Opening a PR does not start a separate babysit: you, the
+Opening a PR does not start a separate babysit: you, the
 owner, follow it through until **all CI checks are green and all review threads are resolved**.
 In a program the lead schedules any babysitting of the
 frontier; you still own your PR to landing, or to the REPORT that hands it to the lead.
@@ -217,7 +212,7 @@ gh pr merge <n> --squash --delete-branch      # the merge method the repo allows
 gh pr view <n> --json state,mergeCommit       # confirm MERGED and record the commit
 ```
 
-On a standalone card, merging is yours to do; no need to ask. Ask first only when the user said to hold, when they
+On a standalone card, ask first only when the user said to hold, when they
 said they wanted to look at this one themselves, or when the state is off-script — a check that
 keeps flaking, a thread you resolved on the author's behalf, a migration you cannot roll back.
 
