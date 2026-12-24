@@ -13,6 +13,9 @@ from pathlib import Path
 
 
 def main(out_dir: str, name: str, prompt: str) -> int:
+    if not out_dir or not os.path.isdir(out_dir):  # realpath("") is the cwd: an unset $OUT would write there
+        print(f"INCONCLUSIVE: out-dir {out_dir!r} is not a folder")
+        return 1
     out = Path(os.path.realpath(out_dir))
     n = 1
     while True:

@@ -17,8 +17,8 @@ hand over.
   exit code and tail. A Codex review or design check:
   `python3 <show.py dir, §1>/review.py "$OUT" <name> "<prompt>"`, no redirect; it
   prints the result path and the findings (exit 1: INCONCLUSIVE). Only the wait for PR checks
-  runs in the background: end the turn with no status message. A command that can really run
-  past the timeout is backgrounded once, and the turn ends.
+  runs in the background: end the turn with no status message. A command that may outlast the
+  timeout is backgrounded once; the turn ends.
 - Read no other reference before the PR, then only those SKILL.md §5-§6 name, and `findings.md`
   at step 2. Name `evidence.md` and `work-map.md` to implementers; do not read them.
 
@@ -46,9 +46,10 @@ landing (an exception to the `orchestrate` brief.md cleanup); each prompt gives 
    before more code. The last build step also runs `prune-comments` over the branch diff,
    commits, and only then runs the full check.
 4. **Review.** Per SKILL.md §3, round cap included. Add each refused finding with its reason to
-   design.md "Decisions after the check"; a review from round 2 gets it as facts: "Decided, with reasons: <section>. Report one again only with new evidence against the
-   reason." One new implementer gets the Act-on findings with their text, each `path:line` as
-   `path:<line-20>-<line+20>` (from 1), at most 8 per show.py call. The same problem in a second review is not patched again: a no-code
+   design.md "Decisions after the check"; a round-2 review prompt adds only: "Facts:
+   <design.md path>, Decisions after the check and Left for later; repeat one only on new evidence
+   against its reason." One new implementer gets the Act-on findings with their text, each
+   `path:line` as `path:<line-20>-<line+20>` (from 1), at most 8 per show.py call. The same problem in a second review is not patched again: a no-code
    implementer corrects that part of design.md; a changed approach gets part Recheck once
    before more build.
 5. **Land.** SKILL.md §4-§6. Repeat the full check only if code changed after step 3's run.
