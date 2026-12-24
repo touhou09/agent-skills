@@ -5,6 +5,7 @@ REVIEW = pathlib.Path(__file__).resolve().parent / "review.py"
 tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / "bin").mkdir()
 (tmp / "real").mkdir()
+(tmp / "cwd").mkdir()
 (tmp / "link").symlink_to(tmp / "real")
 PROMPT = "- Review the diff.\n"  # passed as text; a leading "-" must not read as an option
 fake = tmp / "bin" / "codex"
@@ -27,10 +28,10 @@ if mode != "nowrite":
 fake.chmod(0o755)
 
 
-def review(mode, path=None):
+def review(mode, path=None, out_dir=None):
     env = {**os.environ, "PATH": path or f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_MODE": mode}
-    p = subprocess.Popen([sys.executable, str(REVIEW), str(tmp / "link"), "rev", PROMPT],
-                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    p = subprocess.Popen([sys.executable, str(REVIEW), str(tmp / "link") if out_dir is None else out_dir, "rev", PROMPT],
+                         cwd=tmp / "cwd", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     timer = threading.Timer(30, p.kill)  # communicate() would close our stdin, so kill on a timer instead
     timer.start()
     out = p.stdout.read()
@@ -62,4 +63,8 @@ assert code == 1 and out.startswith("INCONCLUSIVE") and "STALE" not in out, out
 
 code, out = review("x", path=str(tmp / "nobin"))  # no codex on PATH
 assert code == 1 and out.startswith("INCONCLUSIVE") and "Traceback" not in out, out
+for bad in ("", str(tmp / "missing")):  # unset $OUT or a missing folder: never fall back to the cwd
+    code, out = review("x", out_dir=bad)
+    assert code == 1 and out.startswith("INCONCLUSIVE") and "Traceback" not in out, out
+assert not list((tmp / "cwd").iterdir()) and not (tmp / "missing").exists()
 print("ok")
