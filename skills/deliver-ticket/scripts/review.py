@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One read-only Codex review in one call: review.py <out-dir> <name> <prompt-file>
+"""One read-only Codex review in one call: review.py <out-dir> <name> <prompt>
 
 Prints `result: <path>` and the findings (exit 0), or INCONCLUSIVE and the log tail (exit 1).
 stdin is closed (codex exec hangs on an open one); the out-dir is resolved because
@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 
-def main(out_dir: str, name: str, prompt_file: str) -> int:
+def main(out_dir: str, name: str, prompt: str) -> int:
     out = Path(os.path.realpath(out_dir))
     n = 1
     while True:
@@ -27,7 +27,7 @@ def main(out_dir: str, name: str, prompt_file: str) -> int:
     result = out / f"{name}-{n}.md"
     with log:
         try:
-            rc = subprocess.run(["codex", "exec", "-s", "read-only", "-o", str(result), "--", Path(prompt_file).read_text()],
+            rc = subprocess.run(["codex", "exec", "-s", "read-only", "-o", str(result), "--", prompt],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
         except FileNotFoundError:
             print(f"INCONCLUSIVE: codex not found on PATH; log {log.name}")
