@@ -79,6 +79,11 @@ r = subprocess.run([sys.executable, str(SHOW), "load"], cwd=tmp, capture_output=
                    env={**os.environ, "GIT_DIR": str(tmp / "nowhere")})
 assert r.returncode and "search failed" in r.stdout and "no such name" not in r.stdout, r  # not "no uses"
 
+(tmp / "imp.py").write_text("from rec import deep\n")  # an import is a use; Python 3.9 gives it no line number
+subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+subprocess.run(["git", "config", "grep.column", "true"], cwd=tmp, check=True)
+assert "imp.py:1:from rec import deep" in show("deep").splitlines(), show("deep")[-300:]
+
 
 # --log <exit code> <file>: the code, and the part of the log that says why; the code is passed on.
 def log(code, text=None):

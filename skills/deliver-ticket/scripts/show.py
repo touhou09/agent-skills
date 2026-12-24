@@ -28,7 +28,7 @@ def span(path: Path, lines: list[str], sym: str, use: bool = True) -> tuple[int,
         parts, body = sym.split("."), parse(lines).body
         hit = None
         for i, name in enumerate(parts):
-            pool = body if i else list(ast.walk(ast.Module(body, [])))
+            pool = [n for n in (body if i else ast.walk(ast.Module(body, []))) if not isinstance(n, ast.alias)]
             hit = next((n for n in pool if getattr(n, "name", None) == name or name in {
                 getattr(t, "id", None) for t in [*getattr(n, "targets", []), getattr(n, "target", None)]}), None)
             if not hit:
@@ -102,7 +102,7 @@ class Printer:
         print("".join(out), end="")
 
     def name(self, sym: str) -> None:
-        found = subprocess.run(["git", "grep", "-nIwFz", "-e", sym.split(".")[-1]], capture_output=True, text=True,
+        found = subprocess.run(["git", "grep", "-nIwFz", "--no-column", "-e", sym.split(".")[-1]], capture_output=True, text=True,
                                errors="replace")
         if found.returncode > 1:  # 1 = no match
             self.say(f"### {sym}: search failed: {found.stderr.strip()[:300]}")
