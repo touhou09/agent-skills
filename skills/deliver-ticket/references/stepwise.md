@@ -15,7 +15,7 @@ hand over.
   one message, so the turn resumes once.
 - One foreground Bash call per command, `timeout: 600000`, output to `$OUT/<name>.log`; read the
   exit code and tail. A Codex review or design check:
-  `python3 ${CLAUDE_SKILL_DIR}/scripts/review.py "$OUT" <name> <prompt file>`, no redirect; it
+  `python3 <show.py dir, §1>/review.py "$OUT" <name> <prompt file>`, no redirect; it
   prints the result path and the findings (exit 1: INCONCLUSIVE). Only the wait for PR checks
   runs in the background: end the turn with no status message. A command that can really run
   past the timeout is backgrounded once, and the turn ends.

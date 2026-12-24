@@ -16,6 +16,9 @@ def main(out_dir: str, name: str, prompt_file: str) -> int:
     out = Path(os.path.realpath(out_dir))
     n = 1
     while True:
+        if (out / f"{name}-{n}.md").exists():  # a kept result without its log
+            n += 1
+            continue
         try:
             log = open(out / f"{name}-{n}.log", "x")
             break
@@ -23,8 +26,12 @@ def main(out_dir: str, name: str, prompt_file: str) -> int:
             n += 1
     result = out / f"{name}-{n}.md"
     with log:
-        rc = subprocess.run(["codex", "exec", "-s", "read-only", "-o", str(result), Path(prompt_file).read_text()],
-                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
+        try:
+            rc = subprocess.run(["codex", "exec", "-s", "read-only", "-o", str(result), "--", Path(prompt_file).read_text()],
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
+        except FileNotFoundError:
+            print(f"INCONCLUSIVE: codex not found on PATH; log {log.name}")
+            return 1
     text = result.read_text() if result.exists() else ""
     if rc == 0 and text.strip():
         print(f"result: {result}\n{text}", end="")
