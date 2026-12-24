@@ -44,20 +44,22 @@ landing (an exception to the `orchestrate` brief.md cleanup); each prompt gives 
 3. **Build.** One new implementer per step; work left goes to a new one through the handoff. An
    implementer that finds the design wrong stops; correct design.md and recheck once (step 2)
    before more code. The last build step also runs `prune-comments` over the branch diff,
-   commits, and only then runs the full check.
+   commits, then runs the full check.
 4. **Review.** Per SKILL.md §3, round cap included. Add each refused finding with its reason to
    design.md "Decisions after the check"; each later review prompt adds only: "Facts:
    <design.md path>, Decisions after the check and Left for later; repeat one only on new evidence
    against its reason." One new implementer gets each Act-on finding's text, each
-   `path:line` as `path:<line-20>-<line+20>` (from 1), at most 8 per show.py call. The same
+   `path:line` as is, and runs only narrow tests and lint. The same
    problem in a second review is not patched again: a no-code implementer corrects that part of
    design.md; a changed approach gets part Recheck once first.
-5. **Land.** SKILL.md §4-§6. Repeat the full check only if code changed after step 3's run.
+5. **Land.** SKILL.md §4-§6. If code changed after step 3's full check, one implementer
+   repeats it on the final head.
 
 ## Implementer prompt
 
 Only: files to read first, in one message (ticket, work map area, `$OUT/design.md`,
-`$OUT/handoff.md`); show.py by absolute path (SKILL.md §1); `OUT`; the test command and the full
-check through `orch heavy`; the commit rules; this step's outcome, acceptance lines and checks.
+`$OUT/handoff.md`); show.py by absolute path (SKILL.md §1); `OUT`; the test command; the full check
+through `orch heavy`, only in the last build step and step 5; the commit rules; this step's
+outcome, acceptance lines and checks.
 Under an `orchestrate` brief, also the brief's refused-act paragraph, verbatim, and this step's
 SCOPE and FORBIDDEN lines.

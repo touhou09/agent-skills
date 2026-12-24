@@ -159,7 +159,7 @@ FORBIDDEN   Do not start other tickets. Do not file follow-ups: report each find
             can pass tests that re-applying it with Edit shows broken. A formatter or generator
             VERIFY names (`--write`, `--fix`) is a tool run, not a hand edit. Give each act that
             changes a file, a mode or outside state its own Bash call, so a refusal names it. Never
-            chain a check or probe with other acts in one Bash call either: a refusal takes every
+            chain a check or probe with other acts in one Bash call either (`show.py --log` may follow): a refusal takes every
             act in the call with it, and each of them then counts as refused. Read-only commands
             too run one per Bash call, a grep alternation is written `-E 'a|b'`, and no pattern
             holds `${`: Claude Code cannot confirm that a chained or escaped command only reads,
