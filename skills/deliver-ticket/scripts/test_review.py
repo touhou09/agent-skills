@@ -6,7 +6,7 @@ tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / "bin").mkdir()
 (tmp / "real").mkdir()
 (tmp / "link").symlink_to(tmp / "real")
-(tmp / "prompt.md").write_text("- Review the diff.\n")  # leading "-" must not read as an option
+PROMPT = "- Review the diff.\n"  # passed as text; a leading "-" must not read as an option
 fake = tmp / "bin" / "codex"
 # Reads stdin first (hangs unless review.py closes it), refuses a -o path through a symlink like codex does.
 fake.write_text(f"""#!{sys.executable}
@@ -29,7 +29,7 @@ fake.chmod(0o755)
 
 def review(mode, path=None):
     env = {**os.environ, "PATH": path or f"{tmp / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_MODE": mode}
-    p = subprocess.Popen([sys.executable, str(REVIEW), str(tmp / "link"), "rev", str(tmp / "prompt.md")],
+    p = subprocess.Popen([sys.executable, str(REVIEW), str(tmp / "link"), "rev", PROMPT],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     timer = threading.Timer(30, p.kill)  # communicate() would close our stdin, so kill on a timer instead
     timer.start()
