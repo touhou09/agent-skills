@@ -72,25 +72,33 @@ class Printer:
     def __init__(self) -> None:
         self.left, self.seen = TOTAL, set()
 
+    def say(self, text: str) -> None:
+        self.left -= len(text) + 1
+        print(text)
+
     def place(self, path: Path, lines: list[str], a: int, b: int) -> None:
         a, b = max(1, a), min(b, len(lines))
         want = {(str(path), i) for i in range(a, b + 1)}
         if want and want <= self.seen:
-            print(f"### {path}:{a}-{b}: already shown")
+            self.say(f"### {path}:{a}-{b}: already shown")
             return
+        rows = [f"{i}\t{lines[i - 1]}\n" for i in range(a, min(b, a + PER - 1) + 1)]
+        room = self.left - 200  # its header
+        if sum(map(len, rows)) > room:
+            room -= 1000  # a place cut here leaves room for small ones after it
         out = []
-        for i in range(a, min(b, a + PER - 1) + 1):
-            row = f"{i}\t{lines[i - 1]}\n"
-            if len(row) > self.left:
+        for i, row in enumerate(rows, a):
+            if len(row) > room:
                 break
+            room -= len(row)
             self.left -= len(row)
             self.seen.add((str(path), i))
             out.append(row)
         if want and not out:
-            print(f"### {path}:{a}-{b}: skipped, the output is full; open it in another call")
+            self.say(f"### {path}:{a}-{b}: skipped, the output is full; open it in another call")
             return
         end = a + len(out) - 1
-        print(f"### {path}:{a}-{b}" + (f" (shown to {end})" if end < b else ""))
+        self.say(f"### {path}:{a}-{b}" + (f" (shown to {end})" if end < b else ""))
         print("".join(out), end="")
 
     def name(self, sym: str) -> None:
@@ -98,24 +106,28 @@ class Printer:
                                errors="replace").stdout.splitlines()
         hits = [h.split(":", 2) for h in found if h.count(":") >= 2]
         if not hits:
-            print(f"### {sym}: no such name in tracked files")
+            self.say(f"### {sym}: no such name in tracked files")
             return
-        inside = set()
+        inside, more = set(), []
         for f in dict.fromkeys(h[0] for h in hits):
             path = Path(f)
             if path.suffix in {".md", ".txt", ".json"} or not path.is_file():
                 continue
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
             if at := span(path, lines, sym, use=False):
+                if self.left < 2000:  # room for the uses
+                    more.append(f"{f}:{at[0]}")
+                    continue
                 self.place(path, lines, *at)
-                inside |= {(f, str(i)) for i in range(at[0], at[1] + 1)}
+                inside |= {(f, str(i)) for i in range(at[0], at[1] + 1) if (str(path), i) in self.seen}
+        if more:
+            self.say(f"### {len(more)} more definitions of {sym}: {' '.join(more)[:500]}")
         uses = [f"{f}:{n}:{text[:200]}" for f, n, text in hits if (f, n) not in inside]
         shown = uses[:40]
-        while shown and sum(map(len, shown)) > self.left:
+        while shown and sum(len(x) + 1 for x in shown) > self.left:
             shown.pop()
-        self.left -= sum(map(len, shown))
-        more = f" (first {len(shown)} of {len(uses)})" if len(shown) < len(uses) else ""
-        print(f"### uses of {sym}{more}:", *shown, sep="\n")
+        cut = f" (first {len(shown)} of {len(uses)})" if len(shown) < len(uses) else ""
+        self.say("\n".join([f"### uses of {sym}{cut}:", *shown]))
 
 
 def log(code: str, file: str) -> int:
@@ -139,7 +151,7 @@ if __name__ == "__main__":
     printer = Printer()
     for ref in sys.argv[1:]:
         m = re.fullmatch(r"(.+?)(?:::(.+)|:(\d+)(?:-(\d+))?)", ref)
-        if not m and re.fullmatch(r"[\w$.]+", ref) and not Path(ref).exists():
+        if not m and re.fullmatch(r"[\w$.]+", ref) and not ("." in ref and Path(ref).is_file()):
             printer.name(ref)
             continue
         path = Path(m[1]) if m else None

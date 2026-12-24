@@ -58,6 +58,17 @@ assert "### b.ts:2-6\n" in out and "### c.js:2-4\n" in out, out
 assert "### uses of load:\nb.ts:7:const b = load('x');\nc.js:1:const x = load();\n" in out, out
 assert show("nowhere") == "### nowhere: no such name in tracked files\n"
 
+(tmp / "rec.py").write_text("def deep():\n" + "    x = 1\n" * 180 + "    deep()\n")  # calls itself below the PER cap
+(tmp / "docs").mkdir()  # a folder named like the symbol
+(tmp / "docs/d.py").write_text("def docs():\n    pass\n")
+for i in range(300):
+    (tmp / f"docs/many{i}.py").write_text("def many():\n" + "    y = 'long enough to fill the output'\n" * 40)
+subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+assert "rec.py:182:    deep()" in show("deep"), show("deep")[-300:]
+assert "### docs/d.py:1-2\n" in show("docs")
+out = show("many", "wide.txt:1-150", "load")  # headers and notices count too
+assert len(out) < 30000 and " more definitions of many: docs/many" in out, (len(out), out[-600:])
+
 
 # --log <exit code> <file>: the code, and the part of the log that says why; the code is passed on.
 def log(code, text=None):
