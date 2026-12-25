@@ -34,7 +34,7 @@ The ledger is --ledger or $AGENT_SKILLS_LEDGER, default <state>/ledger.jsonl (st
 default ~/.local/state/agent-skills). program moves a closed program untouched for
 reap.program_days to <programs>/_archive unless it has a resume or handoff note; state-file trashes reorient session files
 older than reap.state_days and rotates sync.log past reap.log_max_kb. precheck scans the janitor kinds, and user-folder,
-program and state-file at most once a day, writes janitor-plan.json
+program, state-file, branch and worktree (only those whose directory is gone) at most once a day, writes janitor-plan.json
 to the state dir and exits 0 when there are targets, except: the set the last reap failed on, for a day; and a set already
 planned reap.plan_repeat times with no reap since, retried once a day, with one message to reap.inbox_to. precheck --load
 first exits 1 unless the 5-minute load is at reap.load_limit, the periodic janitor is on, and no precheck ran
@@ -358,6 +358,14 @@ def judge_branches(repo, branches, checked_out, default, prs, is_ancestor):
     return out
 
 
+def origin_repo(path, git=run):
+    """owner/repo of the origin remote on GitHub, else None. gh is given it with -R: on its own, gh reads a fork's
+    upstream."""
+    url = (git(["git", "-C", path, "remote", "get-url", "origin"], check=False) or "").strip()
+    m = re.fullmatch(r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([^/]+/[^/]+?)(?:\.git)?/?", url)
+    return m and m.group(1)
+
+
 def branch_scan(repo, notes):
     wts = worktrees(repo)
     checked = {w["branch"].removeprefix("refs/heads/") for w in wts if isinstance(w.get("branch"), str)}
@@ -369,10 +377,16 @@ def branch_scan(repo, notes):
         notes.append(f"branch: {repo} 의 기본 브랜치를 모름(origin/HEAD 없음), 건너뜀. `git remote set-head origin -a` 로 정한다")
         return []
     default = head.strip().split("/", 1)[-1]
-    prs = run(["gh", "pr", "list", "--state", "all", "--limit", "1000", "--json",
-               "number,state,headRefName,headRefOid,isCrossRepository"], cwd=repo, check=False)
+    gh_repo = origin_repo(repo)
+    gh = lambda state: gh_repo and run(["gh", "pr", "list", "-R", f"github.com/{gh_repo}", "--state", state, "--limit", "1000",
+                                        "--json", "number,state,headRefName,headRefOid,isCrossRepository"], cwd=repo, check=False)
+    prs = gh("all")
+    # A full page may leave out an old open PR, which keeps its branch.
+    if prs and len(json.loads(prs)) >= 1000:
+        more = gh("open")
+        prs = more and json.dumps(json.loads(prs) + json.loads(more))
     if prs is None:
-        notes.append(f"branch: {repo} 의 PR 을 읽지 못함(gh), 건너뜀")
+        notes.append(f"branch: {repo} 의 PR 을 읽지 못함(" + ("gh" if gh_repo else "origin 이 GitHub 저장소가 아님") + "), 건너뜀")
         return []
 
     def is_ancestor(a, b):
@@ -415,6 +429,9 @@ def judge_worktree(repo, w, hours, cwd_of, now, projects_dir, orca=frozenset(), 
             return {**base, "why": "Orca 목록을 읽지 못함", "target": False}
         if path in orca:
             return None
+        # Its HEAD may be the last ref to a commit: the entry goes only when another ref holds it.
+        if not w.get("HEAD") or not git(["git", "for-each-ref", "--count=1", "--contains", w["HEAD"]], cwd=repo, check=False):
+            return {**base, "why": "다른 ref 에 없는 커밋", "target": False}
         return {**base, "why": "디렉터리 없음", "target": True}
     if not m or w.get("bare"):
         return None
@@ -442,11 +459,12 @@ def judge_worktree(repo, w, hours, cwd_of, now, projects_dir, orca=frozenset(), 
     return {**base, "why": why, "target": False, "age": idle}
 
 
-def scan(kinds, hours, cfg, repo_list):
+def scan(kinds, hours, cfg, repo_list, gone_only=False):
+    """gone_only: of the worktrees, only those whose directory is gone (the scheduled run's)."""
     notes, items = [], []
     rows = processes() if "orphan" in kinds else {}
     # One lsof serves both kinds: it is the slowest read of a scan.
-    proc_cwds = cwds(inodes=True) if {"orphan", "worktree"} & kinds else {}
+    proc_cwds = cwds(inodes=True) if "orphan" in kinds or ("worktree" in kinds and not gone_only) else {}
     cwd_of = None if proc_cwds is None else {pid: c for pid, (c, _) in proc_cwds.items()}
     if "orphan" in kinds:
         if not cfg.get("orphan_paths"):
@@ -464,7 +482,7 @@ def scan(kinds, hours, cfg, repo_list):
                 if "branch" in kinds:
                     items += branch_scan(repo, notes)
                 if "worktree" in kinds:
-                    items += [x for w in worktrees(repo)[1:]
+                    items += [x for w in worktrees(repo)[1:] if not gone_only or (w.get("prunable") and not os.path.lexists(w["path"]))
                               if (x := judge_worktree(repo, w, hours, cwd_of, time.time(), projects_dir, orca))]
             except RuntimeError as e:
                 notes.append(f"{repo}: {e}")
@@ -503,15 +521,16 @@ def trash_auto_empty():
 # an Orca orchestration worker).
 JANITOR = ("card", "orca-worker", "tmpdir", "gui-app", "chrome-window", "evidence", "remote-branch",
            "compose-stack")
-# What the scheduled run covers: the janitor kinds, the user's download and desktop folders, closed programs and hook state.
-SCHEDULED = JANITOR + ("user-folder", "program", "state-file")
+# What the scheduled run covers: the janitor kinds, the user's download and desktop folders, closed programs, hook state,
+# local branches whose PR is finished, and worktrees whose directory is gone.
+SCHEDULED = JANITOR + ("user-folder", "program", "state-file", "branch", "worktree")
 # The card kinds before `card`, no longer scanned. A plan or --kinds naming them is refused rather than run as nothing.
 # reap.act's "orca-worktree" removal stays: cards.py and reap_hard.py call it.
 RETIRED_KINDS = ("orca-worktree", "done-card")
 # What `ledger add` accepts: the kinds whose scan reads the ledger. `card` reads Orca instead.
 LEDGER_KINDS = tuple(k for k in JANITOR if k != "card")
 # Kinds that would find something new every round; the precheck looks at them once a day.
-DAILY = ("user-folder", "program", "state-file")
+DAILY = ("user-folder", "program", "state-file", "branch", "worktree")
 MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm")
 STATE_HOME = pathlib.Path("~/.local/state/agent-skills").expanduser()
 STATE = pathlib.Path(opt("--state") or os.environ.get("AGENT_SKILLS_STATE") or STATE_HOME).expanduser()
@@ -881,15 +900,16 @@ def branch_pr(path, git=run, head=None):
     """(owner/repo#N or None, unread) for the branch checked out at path, else for a PR whose head commit is HEAD:
     a card that pushed HEAD under another branch name has its PR only there."""
     branch = (git(["git", "-C", path, "branch", "--show-current"], check=False) or "").strip()
-    prs = branch and git(["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number,url,state,isCrossRepository"],
-                          cwd=path, check=False)
+    repo = (branch or head) and origin_repo(path, git)
+    prs = branch and repo and git(["gh", "pr", "list", "-R", f"github.com/{repo}", "--head", branch, "--state", "all",
+                                   "--json", "number,url,state,isCrossRepository"], cwd=path, check=False)
     # A failed lookup is not an empty answer: a card with an open PR would pass as one without.
     unread = bool(branch) and prs is None
     # A fork's PR with the same head name is not this branch's.
     own = [p for p in json.loads(prs) if not p.get("isCrossRepository")] if prs else []
     if not own and not unread and head:
-        found = git(["gh", "pr", "list", "--search", head, "--state", "all",
-                     "--json", "number,url,state,isCrossRepository,headRefOid"], cwd=path, check=False)
+        found = repo and git(["gh", "pr", "list", "-R", f"github.com/{repo}", "--search", head, "--state", "all",
+                             "--json", "number,url,state,isCrossRepository,headRefOid"], cwd=path, check=False)
         unread = found is None
         # The search also matches a PR that only contains the commit; the one that carried HEAD is the card's.
         own = [p for p in json.loads(found or "[]") if not p.get("isCrossRepository") and p.get("headRefOid") == head]
@@ -1864,11 +1884,12 @@ def main():
             sys.exit(f"reap: 이 계획에 더는 지원하지 않는 종류가 있어 아무것도 하지 않았다: {', '.join(retired)}. "
                      "scan --kinds card 로 계획을 다시 만든다")
         # The janitor round's autoMode rule covers only the scheduled kinds; a manual kind in that plan was put there by hand.
-        if path.name == "janitor-plan.json":
+        janitor = path.name == "janitor-plan.json"
+        if janitor:
             for key in [k for k, i in wanted.items() if i["kind"] not in SCHEDULED]:
                 print(f"- 건너뜀 {wanted.pop(key)['key']}: janitor 계획에 들어갈 수 없는 종류")
         kinds = {i["kind"] for i in wanted.values()}
-        fresh, notes = scan(kinds, plan["hours"], cfg, plan["repos"])
+        fresh, notes = scan(kinds, plan["hours"], cfg, plan["repos"], gone_only=janitor)
         failed = []
         now = {i["key"]: i for i in fresh if i["target"]}
         for key, old in wanted.items():
@@ -1881,9 +1902,10 @@ def main():
             except (RuntimeError, OSError) as e:
                 failed.append(key)
                 print(f"- 실패 {label(new)}: {e}")
-        if set(plan.get("kinds") or ()) & set(SCHEDULED):
+        if janitor:
             record_reap(STATE, failed)
-        for k in set(DAILY) & set(plan.get("kinds") or ()):
+        # A manual plan may cover one repo or folder only: it does not stand for the day's sweep.
+        for k in set(DAILY) & set(plan.get("kinds") or ()) if janitor else ():
             stamp_user_folder(STATE, kind=k)
         for n in notes:
             print(f"- 메모: {n}")
@@ -1972,13 +1994,13 @@ def main():
     hours = float(opt("--hours") or cfg.get("hours") or 6)
     repo_list = repos([a for i, a in enumerate(sys.argv) if i and sys.argv[i - 1] == "--repo"]) \
         if {"branch", "worktree", "card"} & kinds else []
-    items, notes = scan(kinds, hours, cfg, repo_list)
+    items, notes = scan(kinds, hours, cfg, repo_list, gone_only=cmd == "precheck")
     notes = pre_notes + notes
     msgs, totals = alerts(items, {**ALERT, **(cfg.get("alert") or {})})
     if trash_auto_empty():
         msgs.append("휴지통 자동 비움 켜짐(Finder: 30일 지난 항목 제거): 휴지통으로 옮긴 것은 30일 뒤 영구 삭제된다")
     data ={"at": dt.datetime.now().astimezone().isoformat(timespec="minutes"), "hours": hours,
-            "kinds": [k for k in KINDS + SCHEDULED if k in kinds], "repos": repo_list, "items": items, "notes": notes, "alerts": msgs, "totals": totals}
+            "kinds": [k for k in dict.fromkeys(KINDS + SCHEDULED) if k in kinds], "repos": repo_list, "items": items, "notes": notes, "alerts": msgs, "totals": totals}
     if cmd == "precheck":
         (STATE / "janitor-plan.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
         command = round_cmd(pathlib.Path(__file__).resolve(), STATE, ledger_path(), "reap", "--plan", str(STATE / "janitor-plan.json"))

@@ -5,7 +5,7 @@ Full text of SKILL.md "Scheduled run" and "Hard pass: reap-hard".
 ## Scheduled run
 
 ```bash
-python3 "$R" precheck    # janitor kinds + user-folder, program, state-file; writes <state>/janitor-plan.json; exit 0 when there are targets, unless they are exactly what the last reap failed on, less than a day ago, or the same set was planned reap.plan_repeat times with no reap since (retried once a day)
+python3 "$R" precheck    # janitor kinds + user-folder, program, state-file, branch, worktree (directory gone; these five once a day); writes <state>/janitor-plan.json; exit 0 when there are targets, unless they are exactly what the last reap failed on, less than a day ago, or the same set was planned reap.plan_repeat times with no reap since (retried once a day)
 python3 "$R" precheck --load    # the same, but exit 1 at once unless the 5-minute load is at the limit
 python3 "$R" schedule [--load]    # prints the `orca automations create` command; nothing is created without --write
 ```
@@ -40,6 +40,9 @@ by the reap output in its report.
 - Before turning the automation on, auto mode must allow the `reap --plan` command (draft the rule
   with `tune-automode`). A scheduled prompt is not the owner's chat instruction, so a rule that
   needs one does not cover it.
+  A rule text older than the `branch` and `worktree` kinds refuses a plan that holds them, and with it the whole
+  `reap`: bring it up to date with `scripts/setup.py --replace-drifted 'Scheduled janitor round'`
+  ([docs/new-pc.md](../../../docs/new-pc.md)).
 - A refused `reap` is not worked around with another command. The run sends the refused command,
   one line, to `reap.inbox_to` and puts it first in its report. `inbox_to` is an Orca address; a
   run address (`run:<id>`) outlives a terminal restart, a terminal handle does not. Unset, only the
