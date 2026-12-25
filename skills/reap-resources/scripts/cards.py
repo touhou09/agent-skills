@@ -56,9 +56,7 @@ def settings(cfg):
 # ---------------------------------------------------------------- facts
 
 def gh_repo(path, run):
-    url = (run(["git", "-C", path, "remote", "get-url", "origin"]) or "").strip()
-    m = re.search(r"github\.com[:/]([^/]+/[^/]+?)(\.git)?$", url)
-    return m and m.group(1)
+    return reap.origin_repo(path, lambda c, check=False: run(c))
 
 
 def landed(path, head, run):

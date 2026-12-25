@@ -228,6 +228,14 @@ with tempfile.TemporaryDirectory() as tmp:
     cli = lambda *a: subprocess.run([sys.executable, script, *a], env=env, capture_output=True, text=True, check=True).stdout
     out = cli("scan", "--kinds", "worktree", "--repo", str(repo), "--plan", str(plan))
     assert "정리 대상 1개" in out and wt.exists(), out
+    # The scheduled precheck plans only vanished worktrees: a scratchpad one is for a person's scan.
+    pre = subprocess.run([sys.executable, script, "precheck", "--kinds", "worktree", "--repo", str(repo), "--state",
+                          str(tmp / "st")], env=env, capture_output=True, text=True)
+    assert pre.returncode == 1 and json.loads((tmp / "st" / "janitor-plan.json").read_text())["items"] == [], pre
+    # Nor does reap take one from a janitor plan, whatever made that plan.
+    (tmp / "st" / "janitor-plan.json").write_text(plan.read_text())
+    assert "더는 정리 대상이 아님" in cli("reap", "--plan", str(tmp / "st" / "janitor-plan.json"), "--state", str(tmp / "st"))
+    assert wt.exists()
     data = json.loads(plan.read_text())
     data["items"].append({**data["items"][0], "key": "worktree:/nowhere:/nowhere", "name": "/nowhere"})
     plan.write_text(json.dumps(data))
@@ -417,7 +425,8 @@ def fake_git(prs):
     def git(cmd, cwd=None, check=True):
         if cmd[0] == "gh":
             return json.dumps(prs)
-        return {"--git-common-dir": "/r/.git\n", "--show-current": "fix\n", "HEAD": "h2\n"}.get(cmd[-1], "")
+        return {"--git-common-dir": "/r/.git\n", "--show-current": "fix\n", "HEAD": "h2\n",
+                "origin": "git@github.com:acme/app.git\n"}.get(cmd[-1], "")
     return git
 fork = {"number": 7, "url": "https://github.com/other/app/pull/7", "isCrossRepository": True}
 mine = {"number": 2, "url": "https://github.com/acme/app/pull/2", "isCrossRepository": False}
@@ -665,10 +674,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # A manual kind written into the janitor plan is refused there: the round's rule covers only the scheduled kinds.
     jplan = tmp / "state" / "janitor-plan.json"
     plan = json.loads(jplan.read_text())
-    plan["items"] = [{"kind": "branch", "key": "branch:/r:feature", "repo": "/r", "name": "feature", "tip": "x", "target": True}]
+    plan["items"] = [{"kind": "docker", "key": "image:sha256:x", "name": "x", "target": True}]
     jplan.write_text(json.dumps(plan))
     out = cli("reap", "--plan", str(jplan)).stdout
-    assert "건너뜀 branch:/r:feature: janitor 계획에 들어갈 수 없는 종류" in out, out
+    assert "건너뜀 image:sha256:x: janitor 계획에 들어갈 수 없는 종류" in out, out
     shot = tmp / "shot.png"
     shot.write_bytes(b"x")
     assert cli("ledger", "add", "--kind", "evidence", "--path", str(shot), "--pr", "acme/app#1").returncode == 0
@@ -1090,6 +1099,85 @@ with tempfile.TemporaryDirectory() as t:
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, cwd=t,
                          env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home)})
     assert out.stdout.strip() == repr([str(repo)]), (out.stdout, out.stderr)
+
+
+# In a fork, gh alone reads the upstream's PRs: they come from origin's repository. The precheck plans finished branches
+# and vanished worktrees once a day, and reap on its plan deletes them with a restore command.
+with tempfile.TemporaryDirectory() as t:
+    t = pathlib.Path(os.path.realpath(t))
+    origin, repo, st, bin_ = t / "origin.git", t / "repo", t / "state", t / "bin"
+    git("init", "--bare", "-q", str(origin), cwd=t)
+    git("clone", "-q", str(origin), str(repo), cwd=t)
+    commit = lambda: git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c", cwd=repo)
+    commit()
+    git("push", "-q", "origin", "HEAD", cwd=repo)
+    git("remote", "set-head", "origin", "-a", cwd=repo)
+    tips = {}
+    for name in ("done", "ahead", "open", "nopr", "used"):
+        git("branch", name, cwd=repo)
+        tips[name] = subprocess.run(["git", "rev-parse", name], cwd=repo, capture_output=True, text=True).stdout.strip()
+    git("checkout", "-q", "ahead", cwd=repo)
+    commit()
+    git("checkout", "-q", "-", cwd=repo)
+    git("worktree", "add", "-q", str(t / "used-wt"), "used", cwd=repo)
+    git("worktree", "add", "-q", "--detach", str(t / "gone-wt"), cwd=repo)
+    subprocess.run(["rm", "-rf", str(t / "gone-wt")], check=True)
+    git("remote", "set-url", "origin", "https://github.com/acme/app.git", cwd=repo)
+    git("remote", "add", "upstream", "https://github.com/up/app.git", cwd=repo)
+    pr = lambda n, name, state: {"number": n, "state": state, "headRefName": name, "headRefOid": tips[name],
+                                 "isCrossRepository": False, "url": f"https://github.com/acme/app/pull/{n}"}
+    (t / "prs.json").write_text(json.dumps([pr(1, "done", "MERGED"), pr(2, "ahead", "MERGED"), pr(3, "open", "OPEN"),
+                                            pr(4, "used", "MERGED")]))
+    bin_.mkdir()
+    (bin_ / "gh").write_text(f"#!/bin/sh\ncase \" $* \" in *\" -R github.com/acme/app \"*) cat '{t}/prs.json';; *) echo '[]';; esac\n")
+    (bin_ / "orca").write_text("#!/bin/sh\necho '{\"result\": {\"worktrees\": []}}'\n")
+    for f in ("gh", "orca"):
+        (bin_ / f).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "AGENT_SKILLS_STATE": str(st)}
+    cli = lambda *a: subprocess.run([sys.executable, reap.__file__, *a], env=env, capture_output=True, text=True)
+    out = cli("scan", "--kinds", "branch", "--repo", str(repo), "--json", "--plan", str(t / "manual.json"))
+    got = {i["name"]: i["target"] for i in json.loads(out.stdout)["items"]}
+    assert got == {"done": True, "ahead": False, "open": False}, (got, out.stderr)
+    # The same card lookup goes to origin's repository too.
+    assert reap.branch_pr(str(t / "used-wt"), lambda c, cwd=None, check=True: subprocess.run(
+        c, cwd=cwd, env=env, capture_output=True, text=True).stdout)[0].startswith("acme/app#")
+    assert {"branch", "worktree"} <= set(reap.SCHEDULED) & set(reap.DAILY)
+    # A manual plan, here of one repo, does not count as the day's sweep.
+    cli("reap", "--plan", str(t / "manual.json"))
+    assert not (st / "branch-last.json").exists()
+    git("branch", "done", tips["done"], cwd=repo)
+    out = cli("precheck", "--kinds", "branch,worktree", "--repo", str(repo))
+    plan = json.loads((st / "janitor-plan.json").read_text())
+    assert out.returncode == 0 and {i["key"] for i in plan["items"] if i["target"]} == \
+        {f"branch:{repo}:done", f"worktree:{repo}:{t / 'gone-wt'}"}, (out.stderr, plan["items"])
+    out = cli("reap", "--plan", str(st / "janitor-plan.json"))
+    assert f"(복구: git -C {repo} branch done {tips['done']})" in out.stdout, out
+    assert subprocess.run(["git", "rev-parse", "--verify", "-q", "done"], cwd=repo).returncode != 0
+    assert [w["path"] for w in reap.worktrees(str(repo))[1:]] == [str(t / "used-wt")]
+    # A vanished worktree whose HEAD no other ref holds stays: its entry is the commit's last ref.
+    git("worktree", "add", "-q", "--detach", str(t / "lost-wt"), cwd=repo)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c", cwd=t / "lost-wt")
+    subprocess.run(["rm", "-rf", str(t / "lost-wt")], check=True)
+    [lost] = [w for w in reap.worktrees(str(repo)) if w["path"] == str(t / "lost-wt")]
+    assert reap.judge_worktree(str(repo), lost, 6, {}, time.time(), t, orca=set())["why"] == "다른 ref 에 없는 커밋"
+    git("worktree", "remove", str(t / "lost-wt"), cwd=repo)
+    # A finished branch found later waits for the next day's round instead of calling the model now.
+    git("worktree", "remove", str(t / "used-wt"), cwd=repo)
+    out = cli("precheck", "--kinds", "branch,worktree", "--repo", str(repo))
+    assert out.returncode == 1 and "branch: 하루 한 번만" in out.stderr, out
+    # Without a GitHub origin the PRs are not read: a note, and no branch judged.
+    git("remote", "set-url", "origin", str(origin), cwd=repo)
+    out = cli("scan", "--kinds", "branch", "--repo", str(repo), "--json")
+    data = json.loads(out.stdout)
+    assert data["items"] == [] and any("PR 을 읽지 못함" in n for n in data["notes"]), data
+    # Only a GitHub host counts: a mirror whose path merely ends like one does not.
+    for url in ("https://example.test/mirrors/github.com/acme/app.git", "git@github.com:acme/app.git",
+                "https://github.com/acme/app", "ssh://git@github.com/acme/app.git/",
+                "https://user@github.com/acme/app.git"):
+        git("remote", "set-url", "origin", url, cwd=repo)
+        assert reap.origin_repo(str(repo)) == (None if "mirrors" in url else "acme/app"), url
+    git("remote", "set-url", "origin", "git@github.com/acme/app.git", cwd=repo)
+    assert reap.origin_repo(str(repo)) is None, "scp syntax with a slash is a local path to git"
 
 
 print("ok")

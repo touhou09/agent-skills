@@ -133,6 +133,7 @@ folder, and `sync.log` past `reap.log_max_kb` (default 512) is renamed to `sync.
 the trash (launchd and cron reopen the log on each run).
 
 New session files appear every day, so the precheck looks at program and state-file once a day, as it does user-folder.
+It does the same for `branch`, and for `worktree` only where the directory is gone: a scratchpad worktree is left to a manual scan.
 
 ## Scheduled run
 
@@ -179,8 +180,8 @@ taken while the load is at or above the limit is not evidence: measure again onc
 |---|---|---|---|
 | orphan | ppid 1, ≥ N hours, and either the executable or the script it runs (`argv[1]`) lies under a path in `reap.orphan_paths`, or its cwd was removed (gone, or another directory at that path: a finished card's dev server or headless Chrome, a deleted review worktree's broker) | anything else, a cwd lsof cannot list, a tree holding a person's shell or its child (judged again before the kill) | `kill -TERM` the tree once pid and start time match, `SIGKILL` what is left after 5 s |
 | docker | a dangling volume whose compose project has no container in any state, ≥ N hours; an untagged image no container uses, ≥ N hours | a project with any container, a volume whose name holds such a project's name, a volume with no compose label (reported only) | `docker volume rm <name>`, `docker image rm <id>` |
-| branch | every PR from that branch is merged or closed, no worktree has it checked out, and its tip is what a PR carried | an open PR, commits after the PR, the default branch, no PR; the whole repo when `origin/HEAD` is unset | `git branch -D`; the output has the restore command |
-| worktree | a worktree whose directory in a temp dir is gone and that Orca does not manage (a truncated Orca list keeps them all); a detached-HEAD worktree under a Claude scratchpad whose session transcript is quiet for N hours, with no process in it, clean, not locked, its HEAD on a remote | any of those fails, no transcript to prove the session quiet, a branch checked out (it may back an open PR); Orca's worktrees and any other worktree | `git worktree remove <path>`, which for a vanished directory drops only that entry (never `--force`, never a repo-wide `prune`) |
+| branch | every PR from that branch (read from the `origin` remote's GitHub repository, so a fork's upstream does not count) is merged or closed, no worktree has it checked out, and its tip is what a PR carried | an open PR, commits after the PR, the default branch, no PR; the whole repo when `origin/HEAD` is unset or `origin` is not on GitHub | `git branch -D`; the output has the restore command |
+| worktree | a worktree whose directory in a temp dir is gone, whose HEAD another ref holds, and that Orca does not manage (a truncated Orca list keeps them all); a detached-HEAD worktree under a Claude scratchpad whose session transcript is quiet for N hours, with no process in it, clean, not locked, its HEAD on a remote | any of those fails, no transcript to prove the session quiet, a branch checked out (it may back an open PR); Orca's worktrees and any other worktree | `git worktree remove <path>`, which for a vanished directory drops only that entry (never `--force`, never a repo-wide `prune`) |
 
 Finished compose stacks (every container stopped) that nobody registered are reported with their `docker compose -p
 <project> down` command, not removed: whether their data is still wanted is the owner's call. A registered stack is the
