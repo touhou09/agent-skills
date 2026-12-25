@@ -8,7 +8,8 @@ Full text of SKILL.md "Scheduled run" and "Hard pass: reap-hard".
 python3 "$R" precheck    # janitor kinds + user-folder, program, state-file, branch, worktree (directory gone; these five once a day); writes <state>/janitor-plan.json; exit 0 when there are targets, unless they are exactly what the last reap failed on, less than a day ago, or the same set was planned reap.plan_repeat times with no reap since (retried once a day)
 python3 "$R" precheck --load    # the same, but exit 1 at once unless the 5-minute load is at the limit
 # Either precheck also sends one status message to reap.inbox_to listing the 사람 결정 cards and their reasons, when that set
-# changed, at most once a day (<state>/card-asks-last.json); never an empty set; a failed send is tried next round; the exit code is not affected.
+# changed, at most once a day (<state>/card-asks-last.json); never an empty set; a failed send is tried next round, with Orca's reason on stderr; the exit code is not affected.
+# It also closes the idle terminal a finished janitor round left (kind janitor-session); `scan --kinds janitor-session` only lists it.
 python3 "$R" schedule [--load]    # prints the `orca automations create` command; nothing is created without --write
 ```
 
@@ -35,7 +36,8 @@ that path. The run's model is whatever Claude Code settings its `--workspace` ch
 ([docs/automation.md](../../../docs/automation.md)). The janitor never lists the worktree an Orca
 automation runs in (`orca automations list`); when that list is unreadable, scan says so in a note and keeps every Orca worktree that round.
 `orca automations run` skips the precheck, so test it by running it directly, with
-`--state` pointing at a scratch folder: a `reap` records what it failed on, and the next
+`--state` pointing at a scratch folder (it still sends its notice and closes a finished round's terminal; `--kinds`
+narrows that): a `reap` records what it failed on, and the next
 scheduled precheck would skip that set for a day. A run marked completed is not a cleanup: judge it
 by the reap output in its report.
 
@@ -53,6 +55,12 @@ by the reap output in its report.
   rounds with no `reap`, it stops waking the model for that set, retries it once a day, and sends
   one message to `reap.inbox_to` with the command to run by hand; a failed send is tried again on
   the next round. A `reap` or a different set starts the count over.
+
+- Orca takes mail only from a terminal, and a precheck has none (`no_active_sender_terminal`). So the precheck opens a
+  terminal of its own in its workspace, sends as that terminal, and closes it. It never sends as another pane.
+- Every round leaves its Claude session at the prompt in the `--workspace` checkout, where the owner works too. The next
+  full precheck closes it (SKILL.md, `janitor-session`). It is no target of the plan: a round woken only to close the
+  last one would leave its own session, every time.
 
 A precheck prints what it could not read (`gh`, `orca`) and the alerts to stderr.
 `worker-list` without `--run` sees only the bound Run from a run-bound terminal,

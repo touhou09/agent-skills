@@ -277,12 +277,10 @@ def people_in(path, rows, cwd_of):
 
 
 def busy_in(path, rows, cwd_of):
-    """Shells that a live Claude session in path still runs: every Bash call, background shell and Monitor is a
-    shell child of the session. Other children (MCP servers, caffeinate) live as long as the session and say nothing."""
+    """Shells that a live Claude session in path still runs (reap.busy_shells)."""
     inside = [pid for pid, c in cwd_of.items() if reap.under(reap.real(c), path) and pid in rows]
     claude = {pid for pid in inside if reap.is_claude(rows[pid]["cmd"])}
-    return sorted(q for q, r in rows.items() if r["ppid"] in claude
-                  and os.path.basename((r["cmd"].split() or [""])[0]).lstrip("-") in reap.SHELLS)
+    return reap.busy_shells(claude, rows)
 
 
 def port_open(port):

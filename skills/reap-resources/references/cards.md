@@ -10,7 +10,7 @@ worktree create`, an orchestration worker. The first row that matches decides.
 |---|---|---|
 | 1 | Protected: pinned; its directory or display name starts with a `reap.cards.protect_prefixes` entry (default `lead-`); the card this scan runs in; an Orca automation's `--workspace`; a worker turn `in_progress`; a child card still open; a Claude session in it started as a lead or the orchestrator, or that declared that `ROLE` | 남김 |
 | 2 | git status, the terminal list or a transcript could not be read | 남김 |
-| 3 | An agent turn is running: a Claude session in the card runs a shell (a Bash call, a background shell, a Monitor), or its agent terminal wrote output in the last 5 minutes | 남김 |
+| 3 | An agent turn is running: a Claude session in the card runs a shell (a Bash call, a background shell, a Monitor; not the `git fsmonitor--daemon` watcher Claude Code itself keeps for the whole session), or its agent terminal wrote output in the last 5 minutes | 남김 |
 | 4 | The agent's screen waits on a person (a question or permission dialog) | 사람 결정 |
 | 5 | Any other process has its cwd in the card (a dev server, a command a person started) | 남김 |
 | 6 | A shell terminal wrote output within `reap.idle_minutes` (default 30) | 남김 |

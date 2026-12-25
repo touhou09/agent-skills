@@ -183,6 +183,10 @@ assert rh.busy_in("/ws/app/done", busy_rows, cwd) == [40]
 assert rh.busy_in("/ws/app/done", {**busy_rows, 40: {**busy_rows[40], "ppid": 99}}, cwd) == []
 assert rh.busy_in("/ws/app/lead", busy_rows, cwd) == []  # pid 31 is another card's session
 assert rh.busy_in("/ws/app/done", {}, cwd) == []
+# Claude Code's own git file watcher runs as long as the session: not work of the card.
+watch = ('/bin/sh -c exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; wait $watcher; kill $stopper '
+         'sh /usr/bin/git -c core.fsmonitor= fsmonitor--daemon run')
+assert rh.busy_in("/ws/app/done", {**busy_rows, 44: proc(44, watch, ppid=31)}, cwd) == [40]
 
 ok, why = rh.judge_card(card, facts, merged, quiet_terms, 40 * M, NOW, 30 * M, P, [], [], [], "pid 21 --agent agent-skills:lead")
 assert ok is False and why.startswith("리드·오케스트레이터 보호: pid 21"), why
