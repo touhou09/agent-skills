@@ -57,7 +57,8 @@ by the reap output in its report.
   the next round. A `reap` or a different set starts the count over.
 
 - Orca takes mail only from a terminal, and a precheck has none (`no_active_sender_terminal`). So the precheck opens a
-  terminal of its own in its workspace, sends as that terminal, and closes it. It never sends as another pane.
+  terminal of its own in its workspace, sends as that terminal, and closes it. It never sends as another pane, nor
+  without a name: Orca could then pick the owner's terminal in that checkout as the sender.
 - Every round leaves its Claude session at the prompt in the `--workspace` checkout, where the owner works too. The next
   full precheck closes it (SKILL.md, `janitor-session`). It is no target of the plan: a round woken only to close the
   last one would leave its own session, every time.

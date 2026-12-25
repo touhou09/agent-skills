@@ -534,48 +534,47 @@ with contextlib.redirect_stderr(io.StringIO()) as err:
     assert reap.notify_unrun("run:r1", "x", refuse)(2) is False
 assert "no_such_bot" in err.getvalue(), err.getvalue()  # the reason, not only that it failed
 
-# A precheck has no terminal of its own, so Orca refuses its mail. send_mail opens one, sends as it, and closes it;
-# inside a terminal, or on any other refusal, it opens none.
+# A precheck has no terminal of its own. send_mail opens one, sends as it, and closes it, and never sends unnamed first:
+# Orca could then take the owner's terminal in the same checkout for the sender. Inside a terminal it opens none.
 SEND = ["orca", "orchestration", "send", "--to", "bot:helper", "--type", "status", "--subject", "s"]
 
 
-def orca_without_terminal(refusal="error: no_active_sender_terminal: ...", from_ok=True, close_ok=True):
+def fake_orca(send_ok=True, close_ok=True):
     seen = []
 
     def fake_run(argv, cwd=None, check=True):
         seen.append(argv)
         if argv[1:3] == ["terminal", "create"]:
             return json.dumps({"result": {"terminal": {"handle": "term_own"}}})
-        if argv[1:3] == ["terminal", "close"]:
-            if not close_ok:
-                raise RuntimeError("close failed")
-            return "{}"
-        if "--from" in argv and from_ok:
-            return "{}"
-        raise RuntimeError(refusal if "--from" not in argv else "error: runtime_unavailable")
+        if not (close_ok if argv[1:3] == ["terminal", "close"] else send_ok):
+            raise RuntimeError("error: runtime_unavailable")
+        return "{}"
     return seen, fake_run
 
 
-seen, fake_run = orca_without_terminal()
-reap.send_mail(SEND, fake_run)
-assert [a[1:3] for a in seen] == [["orchestration", "send"], ["terminal", "create"], ["orchestration", "send"], ["terminal", "close"]], seen
-assert seen[2] == [*SEND, "--from", "term_own"] and seen[3][seen[3].index("--terminal") + 1] == "term_own", seen
-seen, fake_run = orca_without_terminal(from_ok=False)
+seen, fake_run = fake_orca()
+reap.send_mail(SEND, fake_run, env={})
+assert [a[1:3] for a in seen] == [["terminal", "create"], ["orchestration", "send"], ["terminal", "close"]], seen
+assert seen[1] == [*SEND, "--from", "term_own"] and seen[2][seen[2].index("--terminal") + 1] == "term_own", seen
+seen, fake_run = fake_orca()
+reap.send_mail(SEND, fake_run, env={"ORCA_TERMINAL_HANDLE": "term_me"})
+assert seen == [SEND], seen
+seen, fake_run = fake_orca(send_ok=False)
 try:
-    reap.send_mail(SEND, fake_run)
+    reap.send_mail(SEND, fake_run, env={})
     raise SystemExit("a refused send must raise")
 except RuntimeError as e:
     assert "runtime_unavailable" in str(e) and seen[-1][1:3] == ["terminal", "close"], (e, seen)
-seen, fake_run = orca_without_terminal(close_ok=False)
+seen, fake_run = fake_orca(close_ok=False)
 with contextlib.redirect_stderr(io.StringIO()) as err:
-    reap.send_mail(SEND, fake_run)  # sent: a terminal left open is said, not a reason to send twice
+    reap.send_mail(SEND, fake_run, env={})  # sent: a terminal left open is said, not a reason to send twice
 assert "term_own" in err.getvalue(), err.getvalue()
-seen, fake_run = orca_without_terminal(refusal="error: no_such_bot")
+# Orca writes a --json refusal to stdout and leaves stderr empty: the reason must still be in the error.
 try:
-    reap.send_mail(SEND, fake_run)
-    raise SystemExit("a refused send must raise")
+    reap.run([sys.executable, "-c", "print('{\"code\": \"selector_not_found\"}'); raise SystemExit(1)"])
+    raise SystemExit("a failed command must raise")
 except RuntimeError as e:
-    assert "no_such_bot" in str(e) and len(seen) == 1, (e, seen)
+    assert "selector_not_found" in str(e), e
 
 # The precheck tells reap.inbox_to which cards need a person (사람 결정): when that set changes, at most once a day,
 # never an empty set, and a failed send is tried again on the next round. No inbox_to: nothing is sent.
@@ -617,7 +616,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert reap.notify_asks([card("c1", "사람 결정", "x")], pathlib.Path(tmp), None, ok) is False and len(calls) == 6
 
 # janitor-session: the terminal a finished janitor round left in the main checkout. Only the exact pane and pty of a
-# completed round, silent since that round ended; the owner's sessions there are never even listed.
+# completed round, and only while nobody used it since; the owner's sessions there are never even listed.
 def jrun(status="completed", pane="tab1:leaf1", pty="pty1", captured=1_000_000, **kw):
     return {"runNumber": 7, "status": status, "terminalPaneKey": pane, "terminalPtyId": pty, "createdAt": 900_000,
             "outputSnapshot": captured and {"capturedAt": captured}, **kw}
@@ -628,27 +627,38 @@ def jterm(tab="tab1", leaf="leaf1", pty="pty1", last=1_001_050, agent="claude", 
 
 
 J = {50: {"pid": 50, "ppid": 1, "cmd": "claude --settings x reap-resources janitor round"}}
-judge_j = lambda runs, terms, rows=J, now=1000 + 7200, screen=lambda h: ["❯"]: \
-    [(i["name"], i["target"]) for i in reap.judge_janitor_sessions(runs, terms, rows, now, 1800, screen)]
+JS = {"status": "idle", "promptedAt": 901_000, "statusUpdatedAt": 1_000_000}
+SCREEN = {"tail": ["❯"], "source": "screen"}
+judge_j = lambda runs, terms, rows=J, now=1000 + 7200, screen=SCREEN, session=(50, JS): \
+    [(i["name"], i["target"]) for i in reap.judge_janitor_sessions(runs, terms, rows, now, 1800, 300,
+                                                                   lambda h: screen, lambda pane: session)]
 assert judge_j([jrun()], [jterm()]) == [("term_j", True)]
+# An idle Claude redraws its screen about every half hour: old output after the round's end is no one's work.
+assert judge_j([jrun()], [jterm(last=1_000_000 + 5400_000)]) == [("term_j", True)]
 # Someone else's terminal: another pane, a pane id reused by a new pty, or a run that recorded no pane or pty.
 for t in (jterm(tab="tab2"), jterm(leaf="leaf2"), jterm(pty="pty2")):
     assert judge_j([jrun()], [t]) == [], t
 assert judge_j([jrun(pane=None)], [jterm()]) == judge_j([jrun(pty=None)], [jterm()]) == []
 assert judge_j([], [jterm()]) == []
-# Kept: not finished, no end time, output since the round ended (the owner typed there), not idle yet, a shell where
-# Claude was, a question or an unreadable screen, a command still running, no janitor process to check for one.
 kept = [("term_j", False)]
 assert judge_j([jrun(status="dispatched")], [jterm()]) == kept
 assert judge_j([jrun(captured=None)], [jterm()]) == kept
-assert judge_j([jrun()], [jterm(last=1_000_000 + 60_000)]) == kept
 assert judge_j([jrun()], [jterm(last=None)]) == kept
-assert judge_j([jrun()], [jterm()], now=1000 + 600) == kept
+assert judge_j([jrun()], [jterm(last=8_200_000 - 60_000)]) == kept  # output a minute ago
 assert judge_j([jrun()], [jterm(agent=None)]) == kept
-assert judge_j([jrun()], [jterm()], screen=lambda h: ["Enter to select"]) == kept
-assert judge_j([jrun()], [jterm()], screen=lambda h: None) == kept
+# The session itself: prompted again after the round, even seconds after; working; idle too short; a field or the
+# whole record missing (another host's pane has no local process).
+for change in ({"promptedAt": 1_002_000}, {"status": "busy"}, {"statusUpdatedAt": 8_200_000 - 600_000},
+               {"promptedAt": None}, {"statusUpdatedAt": None}, {"status": None}):
+    assert judge_j([jrun()], [jterm()], session=(50, {**JS, **change})) == kept, change
+assert judge_j([jrun()], [jterm()], session=None) == kept
+# The screen: a question, unreadable, not a rendered screen, or text waiting in Orca's composer, which no screen shows.
+for screen in ({**SCREEN, "tail": ["Enter to select"]}, None, {**SCREEN, "source": "screen-unavailable"},
+               {**SCREEN, "tail": []}, {**SCREEN, "draft": "half a thought"}):
+    assert judge_j([jrun()], [jterm()], screen=screen) == kept, screen
+# A command of this session keeps it; one of another janitor session does not.
 assert judge_j([jrun()], [jterm()], rows={**J, 51: {"pid": 51, "ppid": 50, "cmd": "/bin/zsh -c make"}}) == kept
-assert judge_j([jrun()], [jterm()], rows={}) == kept
+assert judge_j([jrun()], [jterm()], rows={**J, 60: {**J[50], "pid": 60}, 61: {"pid": 61, "ppid": 60, "cmd": "/bin/zsh -c make"}}) == [("term_j", True)]
 # A later round in the same pane decides, whatever order the two jobs' runs come in.
 for pair in ([jrun(), jrun(status="dispatched", createdAt=950_000)], [jrun(status="dispatched", createdAt=950_000), jrun()]):
     assert judge_j(pair, [jterm()]) == kept, pair
@@ -664,7 +674,7 @@ with tempfile.TemporaryDirectory() as t:
                "automations runs --id J1": {"runs": [jrun(captured=ended)]},
                "automations runs --id X1": {"runs": [jrun(captured=ended, pane="tab2:leaf2", pty="pty2")]},
                "terminal list": {"terminals": [jterm(last=ended + 1000), jterm("tab2", "leaf2", "pty2", ended + 1000, handle="term_x")]},
-               "terminal read": {"terminal": {"tail": ["❯"]}}, "terminal close": {}}
+               "terminal read": {"terminal": SCREEN}, "terminal close": {}}
     cli.write_text(f"""#!{sys.executable}
 import json, sys
 line = " ".join(sys.argv[1:])
@@ -677,7 +687,12 @@ sys.exit(1)
     cli.chmod(0o755)
     ps = pathlib.Path(t, "bin", "ps")
     ps.parent.mkdir()
-    ps.write_text("#!/bin/sh\necho '50 1 501 Sat Sep 26 00:00:00 2026 02:00:00 100 0.0 claude reap-resources janitor'\n")
+    ps.write_text("""#!/bin/sh
+case "$*" in *-E*) echo 'claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1 HOME=/x';;
+*) echo '50 1 501 Sat Sep 26 00:00:00 2026 02:00:00 100 0.0 claude reap-resources janitor';; esac
+""")
+    (home / ".claude" / "sessions").mkdir(parents=True)
+    (home / ".claude" / "sessions" / "50.json").write_text(json.dumps({**JS, "promptedAt": ended - 9000, "statusUpdatedAt": ended}))
     ps.chmod(0o755)
     env = {"PATH": f"{ps.parent}:{cli.parent}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home)}
     cmd = lambda *a: subprocess.run([sys.executable, str(pathlib.Path(reap.__file__)), *a, "--kinds", "janitor-session",

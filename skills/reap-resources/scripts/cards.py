@@ -126,10 +126,10 @@ def classify_screen(lines, st):
 
 
 def read_screen(handle, run=sh):
-    """The terminal's last SCREEN_LINES lines, or None when unreadable."""
+    """Orca's read of the terminal (`tail`: its last SCREEN_LINES lines, `source`, `draft`), or None when unreadable."""
     try:
         return json.loads(run(["orca", "terminal", "read", "--terminal", handle, "--screen", "--limit",
-                               str(SCREEN_LINES), "--json"]))["result"]["terminal"]["tail"]
+                               str(SCREEN_LINES), "--json"]))["result"]["terminal"]
     except (TypeError, ValueError, KeyError):
         return None
 
@@ -219,7 +219,7 @@ def gather(w, m, run=None):
         silent = m["now"] - (t.get("lastOutputAt") or 0) / 1000
         screen = None
         if agent:
-            screen = classify_screen(read_screen(t["handle"], run) or [], m["st"])
+            screen = classify_screen((read_screen(t["handle"], run) or {}).get("tail") or [], m["st"])
         f["terminals"].append({"handle": t["handle"], "agent": agent, "silent": silent, "screen": screen})
     return f
 

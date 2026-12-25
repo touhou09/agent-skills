@@ -153,11 +153,13 @@ assert v[0] == cards.KEEP and "진행 중" in v[1], v
 # The git file watcher Claude Code keeps for the whole session is no turn. The same wrapper around anything else, or
 # a command that only mentions the watcher, is one.
 WRAP = 'exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; wait $watcher; kill $stopper'
-WATCH = f"/bin/sh -c {WRAP} sh /usr/bin/git -c core.hooksPath=/dev/null -c core.fsmonitor= fsmonitor--daemon run"
+WATCH = f"/bin/sh -c {WRAP} sh /usr/bin/git -c core.alternateRefsCommand=f() {{ git --git-dir=\"$1\" for-each-ref " \
+        "--format='%(objectname)'; }; f --literal-pathspecs -c core.hooksPath=/dev/null -c core.fsmonitor= fsmonitor--daemon run"
 for cmds, want in (([WATCH], cards.REMOVE), ([WATCH, "/bin/zsh -c make test"], cards.KEEP),
                    ([WATCH.replace("fsmonitor--daemon run", "push origin main")], cards.KEEP),
                    ([WATCH.replace("/usr/bin/git", "/usr/bin/make")], cards.KEEP),
                    ([WATCH + " && make"], cards.KEEP),
+                   ([WATCH.replace("fsmonitor--daemon", "fetch origin fsmonitor--daemon")], cards.KEEP),
                    (["/bin/zsh -c /usr/bin/git fsmonitor--daemon run"], cards.KEEP)):
     m = machine(rows={20: rows2[20], **{21 + k: row(21 + k, c, 20) for k, c in enumerate(cmds)}}, cwd_of={20: CARD}, prs=MERGED)
     v = cards.judge(cards.gather({"path": CARD}, m, fake(branch_prs=[PR], terminals=[term("a1", True, 2 * 3600)])), IDLE)
