@@ -62,17 +62,18 @@ def gh_repo(path, run):
 def landed(path, head, run):
     """(on_base, via): HEAD is on the remote default branch. A failed fetch (an SSO re-authorization, say) leaves
     the local origin/HEAD behind, so a local "no" is asked of GitHub again; a 404 there is a commit never pushed."""
-    default = (run(["git", "-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) or "").strip()
-    if default and run(["git", "-C", path, "merge-base", "--is-ancestor", head, default]) is not None:
-        return True, "로컬 " + default
     if run(["git", "-C", path, "remote"]) == "":
-        # No remote at all: the local default branch is the only base there is.
+        # No remote at all: the local default branch is the only base there is, and a left-over origin ref is not one.
+        # Full ref names, so a tag of the same name does not stand in for the branch.
         names = [(run(["git", "-C", path, "config", "init.defaultBranch"]) or "").strip(), "main", "master"]
         base = next((b for b in names if b and run(["git", "-C", path, "rev-parse", "--verify", "-q", "refs/heads/" + b])), None)
         if not base:
             return None, "원격 없음, 로컬 기본 브랜치를 모름"
-        on = run(["git", "-C", path, "merge-base", "--is-ancestor", head, base]) is not None
+        on = run(["git", "-C", path, "merge-base", "--is-ancestor", head, "refs/heads/" + base]) is not None
         return on, f"원격 없음, 로컬 {base}"
+    default = (run(["git", "-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) or "").strip()
+    if default and run(["git", "-C", path, "merge-base", "--is-ancestor", head, default]) is not None:
+        return True, "로컬 " + default
     repo = gh_repo(path, run)
     base = default.partition("/")[2] or (repo and (run(["gh", "api", f"repos/{repo}", "--jq", ".default_branch"]) or "").strip())
     if not repo or not base:

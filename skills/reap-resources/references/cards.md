@@ -31,11 +31,11 @@ transcript), or its screen says it is done. A Claude process in the card with no
 once they have exited, moves its ignored files to the trash and runs `orca worktree rm --worktree path:<p>
 --run-hooks`. `apply` and the janitor's `reap` act only when the verdict and HEAD are still the plan's.
 
-Untracked tool caches are directories in `reap.TOOL_CACHES`: `.serena`, `.pytest_cache`, `__pycache__`,
+Untracked tool caches are directories in `reap.TOOL_CACHES`: `.serena/cache`, `.pytest_cache`, `__pycache__`,
 `.mypy_cache`, `.ruff_cache`, `node_modules/.vite`, `node_modules/.vitest-cache`. They go to the trash with the card. A
-changed tracked file, or any other untracked file (the rest of an untracked `node_modules` included: it can hold a
-linked or patched package), still counts as a change. A repository with no remote has no PR to read; one whose remote
-is not GitHub keeps rule 7.
+changed tracked file, any other untracked file (the rest of an untracked `node_modules` included: it can hold a
+linked or patched package) and a cache directory holding a tracked file still count as a change. A repository with no
+remote has no PR to read and is checked against its local default branch; one whose remote is not GitHub keeps rule 7.
 
 ## Traps the rule covers
 

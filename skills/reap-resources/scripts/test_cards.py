@@ -274,17 +274,27 @@ caches = [".serena/cache/x.pkl", "node_modules/.vite/deps/a.js", "node_modules/.
           "pkg/__pycache__/m.pyc", ".pytest_cache/v/x"]
 for c in caches:
     write(wt, c)
-assert reap.regenerated_copies(wt) == sorted([".pytest_cache", ".serena", "node_modules/.vite",
+assert reap.regenerated_copies(wt) == sorted([".pytest_cache", ".serena/cache", "node_modules/.vite",
                                                "node_modules/.vitest-cache", "pkg/__pycache__"]), reap.regenerated_copies(wt)
 v = real_verdict(wt)
 assert v[0] == cards.REMOVE, v
 m = machine(rows={40: row(40, "claude")}, cwd_of={40: wt}, quiet=3 * 3600)
 assert real_verdict(wt, m)[0] == cards.KEEP, real_verdict(wt, m)
-for extra in ("node_modules/left-pad/index.js", "notes.txt", "pkg/m.py"):
+for extra in ("node_modules/left-pad/index.js", "notes.txt", "pkg/m.py", ".serena/project.yml", ".serena/memories/d.md"):
     p = write(wt, extra)
     assert reap.regenerated_copies(wt) is None, extra
     assert real_verdict(wt)[0] == cards.ASK, (extra, real_verdict(wt))
     os.remove(p)
+# A cache directory holding a tracked file is the repository's own.
+write(repo, ".serena/cache/kept.txt")
+git("add", ".serena/cache/kept.txt", cwd=repo)
+git("commit", "-q", "-m", "serena config", cwd=repo)
+git("merge", "-q", "--ff-only", "main", cwd=wt)
+assert reap.regenerated_copies(wt) is None and real_verdict(wt)[0] == cards.ASK, real_verdict(wt)
+git("rm", "-q", "--cached", ".serena/cache/kept.txt", cwd=repo)
+git("commit", "-q", "-m", "drop serena config", cwd=repo)
+git("merge", "-q", "--ff-only", "main", cwd=wt)
+assert real_verdict(wt)[0] == cards.REMOVE, real_verdict(wt)
 write(wt, "a.py", "changed")
 v = real_verdict(wt)
 assert v[0] == cards.ASK and "커밋 안 된 변경" in v[1], v
@@ -292,6 +302,15 @@ git("checkout", "--", "a.py", cwd=wt)
 git("commit", "-q", "--allow-empty", "-m", "more", cwd=wt)
 v = real_verdict(wt)
 assert v[0] == cards.ASK and "원격에 없는 커밋" in v[1], v
+# A tag named like the branch, or an origin ref left behind with no remote, does not make the commit landed.
+git("tag", "main", "HEAD", cwd=wt)
+assert real_verdict(wt)[0] == cards.ASK, real_verdict(wt)
+git("tag", "-d", "main", cwd=wt)
+git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=wt)
+git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=wt)
+assert real_verdict(wt)[0] != cards.REMOVE, real_verdict(wt)
+git("symbolic-ref", "-d", "refs/remotes/origin/HEAD", cwd=wt)
+git("update-ref", "-d", "refs/remotes/origin/main", cwd=wt)
 git("reset", "-q", "--hard", "main", cwd=wt)
 assert real_verdict(wt)[0] == cards.REMOVE
 

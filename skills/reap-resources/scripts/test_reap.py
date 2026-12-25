@@ -549,8 +549,13 @@ with tempfile.TemporaryDirectory() as tmp:
     fails = []
     assert reap.notify_asks(asks, st, "run:r1", lambda argv, check: fails.append(argv), now=1000 + 10 * 86400) is False
     assert fails and reap.notify_asks(asks, st, "run:r1", ok, now=1000 + 10 * 86400 + 60) is True and len(calls) == 3
+    # The same cards coming back after an empty round are news again; a card of the same name elsewhere is another card.
+    assert reap.notify_asks(asks[1:], st, "run:r1", ok, now=1000 + 11 * 86400) is False and len(calls) == 3
+    assert reap.notify_asks(asks, st, "run:r1", ok, now=1000 + 12 * 86400) is True and len(calls) == 4
+    other = [{**asks[0], "key": "card:/v/c1", "name": "/v/c1"}]
+    assert reap.notify_asks(other, st, "run:r1", ok, now=1000 + 13 * 86400) is True and len(calls) == 5
 with tempfile.TemporaryDirectory() as tmp:
-    assert reap.notify_asks([card("c1", "사람 결정", "x")], pathlib.Path(tmp), None, ok) is False and len(calls) == 3
+    assert reap.notify_asks([card("c1", "사람 결정", "x")], pathlib.Path(tmp), None, ok) is False and len(calls) == 5
 
 # Finder's trash auto-empty keeps every user-folder target unless a plain trash folder is set.
 saved = reap.user_folder_scan, reap.trash_auto_empty, os.environ.pop("AGENT_SKILLS_TRASH", None)

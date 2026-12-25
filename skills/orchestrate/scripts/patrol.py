@@ -343,10 +343,13 @@ def judge(facts, memo):
         if motion and motion.get("state") == "idle" and not motion.get("parked"):
             mins = (tnow - prog.parse_ts(motion["since"])).total_seconds() / 60
             if mins >= IDLE_MIN and not background(screen_of(facts, handle)):
-                pr = next(((s.get("linked_pr") or {}).get("key") for s in facts["sessions"] if s.get("path") == path), None)
-                open_pr = pr if (facts["prs"].get(pr) or {}).get("state", "").upper() == "OPEN" else None
+                # The card's PR: the one Orca links, or one found by branch for the card's session.
+                sids = {s["id"] for s in facts["sessions"] if s.get("path") == path and s.get("id")}
+                mine = [(s.get("linked_pr") or {}).get("key") for s in facts["sessions"] if s.get("id") in sids]
+                mine += [k for k, p in facts["prs"].items() if p.get("session") in sids]
+                open_pr = next((k for k in mine if str((facts["prs"].get(k) or {}).get("state") or "").upper() == "OPEN"), None)
                 add("I", path, (motion["since"],), f"turn ended {int(mins)} min ago, nothing armed to wake it"
-                    + (f"; {pr} is open and waits on a decision (merge, hand on, or close)" if open_pr else ""), handle,
+                    + (f"; {open_pr} is open and waits on a decision (merge, hand on, or close)" if open_pr else ""), handle,
                     open_pr=open_pr)
                 continue
         verdicts.setdefault(path, "working")
@@ -438,7 +441,8 @@ def standing(rows=None):
         if r.get("op") == "found":
             out[r["id"]] = r
         elif r.get("op") in ("owner", "ack") and r["id"] in out:
-            out[r["id"]] = {**out[r["id"]], **({"owner": r.get("owner")} if r["op"] == "owner" else {"acked": True})}
+            moved = {k: r[k] for k in ("owner", "open_pr", "title") if k in r}
+            out[r["id"]] = {**out[r["id"]], **(moved if r["op"] == "owner" else {"acked": True})}
         elif r.get("op") == "clear":
             out.pop(r["id"], None)
     return out
@@ -455,15 +459,14 @@ def needs_you(f):
 
 
 def tell_inbox(f):
-    """One Orca message to reap.inbox_to, when set, for an unowned I that went to Needs you."""
+    """One Orca message to reap.inbox_to, when set, for an unowned I that went to Needs you. True once sent."""
     sys.path.insert(0, str(REAP_SCRIPTS))
     import reap
     inbox = reap.config().get("inbox_to")
-    if inbox:
-        reap.run(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
+    return bool(inbox) and reap.run(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
                   f"순찰: {f['card']} 의 PR 이 결정을 기다림", "--body",
                   f"{f['open_pr']} 이 열려 있고 카드 {f['card']} 의 턴이 끝났는데 맡은 세션이 없다. 머지·이어받기·닫기 중 "
-                  f"하나를 정하고 `orch patrol ack {f['id']}`.", "--json"], check=False)
+                  f"하나를 정하고 `orch patrol ack {f['id']}`.", "--json"], check=False) is not None
 
 
 def sync_needs_you(rows=None):
@@ -474,12 +477,14 @@ def sync_needs_you(rows=None):
     added = {r.get("key") for r in fleet.read_lines(fleet.state_dir() / "inbox-external.jsonl")
              if r.get("op") == "add" and str(r.get("key", "")).startswith("patrol:")}
     shown = {i["key"][4:] for i in fleet.external_items() if i["key"].startswith("ext:patrol:")}
+    # A message is recorded only once sent, so a failed send is tried again next round.
+    told = {r.get("key") for r in (rows if rows is not None else log_rows()) if r.get("op") == "told"}
     for key, f in want.items():
         if key not in added:
             fleet.inbox_add("patrol", f"순찰 {f['code']} {f['card']}: {f['title']}", session=f.get("session"),
                             command=f"orch patrol ack {f['id']}", key=key, source="patrol")
-            if f.get("code") == "I":
-                tell_inbox(f)
+        if f.get("code") == "I" and key not in told and tell_inbox(f):
+            fleet.append_line(LOG, {"op": "told", "id": f["id"], "key": key, "at": fleet.iso(dt.datetime.now(dt.timezone.utc))})
     for key in shown - set(want):
         fleet.inbox_resolve(key)
 
@@ -499,11 +504,13 @@ def write_round(findings, verdicts, dry, now, failed=()):
     ids = {f["id"] for f in findings}
     new = [f for f in findings if f["id"] not in live]
     gone = [r for i, r in live.items() if i not in ids and not DEPENDS.get(r.get("code"), set()) & set(failed)]
-    moved = [f for f in findings if f["id"] in live and live[f["id"]].get("owner") != f.get("owner")]
+    # The open PR is read again each round too: it can open, or close, while the same turn stays idle.
+    moved = [f for f in findings if f["id"] in live and any(live[f["id"]].get(k) != f.get(k) for k in ("owner", "open_pr"))]
     if dry:
         return new, gone
     for f in moved:
-        fleet.append_line(LOG, {"op": "owner", "id": f["id"], "owner": f.get("owner"), "at": at})
+        fleet.append_line(LOG, {"op": "owner", "id": f["id"], "owner": f.get("owner"), "open_pr": f.get("open_pr"),
+                                "title": fleet.mask(f["title"], 300), "at": at})
     for f in new:
         fleet.append_line(LOG, {"op": "found", **f, "title": fleet.mask(f["title"], 300), "detected_at": at})
     for r in gone:

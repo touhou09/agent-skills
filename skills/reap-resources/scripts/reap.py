@@ -875,7 +875,7 @@ def orca_shell(pid, rows):
 
 # Directories only a tool writes, matched at the end of a directory path at any depth. Not node_modules itself: it can
 # hold a linked or hand-patched package. Only the caches tools keep inside it are listed.
-TOOL_CACHES = (".serena", ".pytest_cache", "__pycache__", ".mypy_cache", ".ruff_cache", "node_modules/.vite",
+TOOL_CACHES = (".serena/cache", ".pytest_cache", "__pycache__", ".mypy_cache", ".ruff_cache", "node_modules/.vite",
                "node_modules/.vitest-cache")
 
 
@@ -904,6 +904,9 @@ def regenerated_copies(path, git=run):
         if len(parts) < 4 or parts[:2] != [".agents", "skills"]:
             return None
         names.add(parts[2])
+    # A tracked file inside makes the directory the repo's own: trashing it would take that file too.
+    if caches and git(["git", "-C", path, "ls-files", "-z", "--", *sorted(caches)], check=False) != "":
+        return None
     if not names:
         return sorted(caches)
     tracked = git(["git", "-C", path, "ls-files", "-z", "--", ".claude/skills", ".agents/skills"], check=False)
@@ -1500,23 +1503,31 @@ def notify_unrun(inbox, command, send=run):
 def notify_asks(items, state_dir, inbox, send=run, now=None):
     """One Orca message to reap.inbox_to listing the cards judged 사람 결정, when that set is new: at most once a day,
     never for an empty set; a failed send leaves nothing recorded, so the next round tries again. True once sent."""
-    asks = sorted((os.path.basename(i["name"]), i["why"][:120]) for i in items
-                  if i.get("kind") == "card" and i.get("verdict") == "사람 결정")
-    if not inbox or not asks:
+    asks = sorted((i["name"], i["why"][:120]) for i in items if i.get("kind") == "card" and i.get("verdict") == "사람 결정")
+    if not inbox:
         return False
     digest = hashlib.sha256(json.dumps(asks).encode()).hexdigest()
     last = {}
     with contextlib.suppress(OSError, ValueError):
         last = json.loads((state_dir / "card-asks-last.json").read_text())
-    if not isinstance(last, dict) or last.get("set") == digest or not user_folder_due(state_dir, now, kind="card-asks"):
+    last = last if isinstance(last, dict) else {}
+    if last.get("set") == digest:
         return False
-    body = "\n".join(f"- {n}: {w}" for n, w in asks[:20]) + (f"\n- 외 {len(asks) - 20}개" if len(asks) > 20 else "")
+    file = state_dir / "card-asks-last.json"
+    if not asks:
+        # Seen empty, so the same cards coming back later are news again; the last send's time stays.
+        state_dir.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"at": last.get("at") or 0, "set": digest}))
+        return False
+    if not user_folder_due(state_dir, now, kind="card-asks"):
+        return False
+    body = "\n".join(f"- {os.path.basename(n)}: {w}" for n, w in asks[:20]) + (f"\n- 외 {len(asks) - 20}개" if len(asks) > 20 else "")
     if send(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
              f"reap-resources janitor: 사람이 정할 카드 {len(asks)}개", "--body", body, "--json"], check=False) is None:
         print(f"메모: {inbox} 로 보내지 못함", file=sys.stderr)
         return False
     state_dir.mkdir(parents=True, exist_ok=True)
-    (state_dir / "card-asks-last.json").write_text(json.dumps({"at": now or time.time(), "set": digest}))
+    file.write_text(json.dumps({"at": now or time.time(), "set": digest}))
     return True
 
 
@@ -2051,7 +2062,10 @@ def main():
         command = round_cmd(pathlib.Path(__file__).resolve(), STATE, ledger_path(), "reap", "--plan", str(STATE / "janitor-plan.json"))
         code, targets = precheck(items, STATE, repeat=int(cfg.get("plan_repeat") or 2),
                                  notify=notify_unrun(cfg.get("inbox_to"), command))
-        notify_asks(items, STATE, cfg.get("inbox_to"))
+        try:
+            notify_asks(items, STATE, cfg.get("inbox_to"))
+        except Exception as e:  # the message is a side note: the precheck's answer stands without it
+            print(f"메모: 사람 결정 알림 실패: {e}", file=sys.stderr)
         # With targets the stamp waits for reap; with none, the day's sweep is this check.
         for k in set(DAILY) & kinds:
             if not any(i["target"] for i in items if i["kind"] == k):
