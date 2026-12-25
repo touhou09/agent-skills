@@ -35,7 +35,8 @@ Untracked tool caches are directories in `reap.TOOL_CACHES`: `.serena/cache`, `.
 `.mypy_cache`, `.ruff_cache`, `node_modules/.vite`, `node_modules/.vitest-cache`. They go to the trash with the card. A
 changed tracked file, any other untracked file (the rest of an untracked `node_modules` included: it can hold a
 linked or patched package) and a cache directory holding a tracked file still count as a change. A repository with no
-remote has no PR to read and is checked against its local default branch; one whose remote is not GitHub keeps rule 7.
+remote has no PR to read and is checked against its local default branch: exactly one of `main` and `master`, not the
+card's own branch, else the card stays. One whose remote is not GitHub keeps rule 7.
 
 ## Traps the rule covers
 
