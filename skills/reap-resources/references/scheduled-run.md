@@ -7,6 +7,8 @@ Full text of SKILL.md "Scheduled run" and "Hard pass: reap-hard".
 ```bash
 python3 "$R" precheck    # janitor kinds + user-folder, program, state-file, branch, worktree (directory gone; these five once a day); writes <state>/janitor-plan.json; exit 0 when there are targets, unless they are exactly what the last reap failed on, less than a day ago, or the same set was planned reap.plan_repeat times with no reap since (retried once a day)
 python3 "$R" precheck --load    # the same, but exit 1 at once unless the 5-minute load is at the limit
+# Either precheck also sends one status message to reap.inbox_to listing the 사람 결정 cards and their reasons, when that set
+# changed, at most once a day (<state>/card-asks-last.json); never an empty set; a failed send is tried next round; the exit code is not affected.
 python3 "$R" schedule [--load]    # prints the `orca automations create` command; nothing is created without --write
 ```
 

@@ -25,7 +25,7 @@ python3 "$C" scan --plan <scratchpad>/cards-plan.json    # read only: 카드 | r
 python3 "$C" apply --plan <scratchpad>/cards-plan.json   # after the person has read the table
 ```
 
-Show the table and stop before `apply`: the person running it confirms. A 사람 결정 row is theirs to settle; `apply`
+Show the table and stop before `apply`: the person running it confirms. A 사람 결정 row is theirs to settle (a question on screen, a pre-rebase copy, or work only the card holds with no session left); `apply`
 never touches it. From a shell the same two lines work with the checkout's path in place of `${CLAUDE_SKILL_DIR}`.
 The janitor's `card` kind is this same code, so the scheduled round closes what `scan` would.
 

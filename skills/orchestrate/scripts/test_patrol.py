@@ -10,6 +10,7 @@ os.environ["AGENT_SKILLS_PATROL"] = "off"
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "reap-resources" / "scripts"))
 import card_watch, fleet, patrol, reap, sent, tidy  # noqa: E402
+reap.CONFIG = tmp / "agent-skills.json"  # never the machine's own inbox_to
 
 NOW = 1_800_000_000.0
 T = dt.datetime.fromtimestamp(NOW, dt.timezone.utc)
@@ -315,5 +316,32 @@ assert "120분 전" in items[0]["title"]
 scans["ho"] = (NOW - 60, 180)
 assert fleet.watcher_items(sessions, T, scans.get) == []
 assert fleet.watcher_items(sessions, T, lambda h: None)[0]["key"] == "watch:ho:0"
+
+# An idle card whose starter session is gone and whose PR is open reaches nobody's inbox: it goes to Needs you, and
+# one message goes to reap.inbox_to. An owned card, or one whose PR is not open, stays an ordinary I.
+reap.CONFIG.write_text(json.dumps({"reap": {"inbox_to": "run:r1"}}))
+told, run0 = [], reap.run
+reap.run = lambda argv, check=True, **k: told.append(argv) or "{}"
+pf = facts(terminals=[term("h7", "/w/n"), term("h8", "/w/m"), term("h9", "/w/k")],
+           tails={p: (idle(40), None) for p in ("/w/n", "/w/m", "/w/k")},
+           sessions=[{"id": "sn", "path": "/w/n", "linked_pr": {"key": "acme/app#4"}},
+                     {"id": "sm", "path": "/w/m", "parent": "so", "linked_pr": {"key": "acme/app#5"}},
+                     {"id": "so", "path": "/w/o", "terminals": [{"agent": True, "handle": "ho"}]},
+                     {"id": "sk", "path": "/w/k", "linked_pr": {"key": "acme/app#6"}}],
+           prs={"acme/app#4": {"state": "OPEN"}, "acme/app#5": {"state": "OPEN"}, "acme/app#6": {"state": "MERGED"}})
+found, pv, _ = patrol.judge(pf, {})
+assert codes(found) == [("I", "k"), ("I", "m"), ("I", "n")], found
+patrol.write_round(found, pv, False, NOW + 500)
+nid = next(f["id"] for f in found if f["card"] == "n")
+assert [k["key"].split(":")[2] for k in fleet.external_items()] == [nid], fleet.external_items()
+assert len(told) == 1 and told[0][:5] == ["orca", "orchestration", "send", "--to", "run:r1"], told
+assert "acme/app#4" in told[0][told[0].index("--body") + 1], told
+patrol.write_round(found, pv, False, NOW + 560)
+assert len(told) == 1, "once per occurrence"
+patrol.ack([nid])
+assert fleet.external_items() == [] and len(told) == 1, "ack resolves it"
+patrol.write_round([], pv, False, NOW + 620)
+reap.run = run0
+reap.CONFIG.unlink()
 
 print("test_patrol: ok")

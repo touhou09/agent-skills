@@ -65,6 +65,14 @@ def landed(path, head, run):
     default = (run(["git", "-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) or "").strip()
     if default and run(["git", "-C", path, "merge-base", "--is-ancestor", head, default]) is not None:
         return True, "로컬 " + default
+    if run(["git", "-C", path, "remote"]) == "":
+        # No remote at all: the local default branch is the only base there is.
+        names = [(run(["git", "-C", path, "config", "init.defaultBranch"]) or "").strip(), "main", "master"]
+        base = next((b for b in names if b and run(["git", "-C", path, "rev-parse", "--verify", "-q", "refs/heads/" + b])), None)
+        if not base:
+            return None, "원격 없음, 로컬 기본 브랜치를 모름"
+        on = run(["git", "-C", path, "merge-base", "--is-ancestor", head, base]) is not None
+        return on, f"원격 없음, 로컬 {base}"
     repo = gh_repo(path, run)
     base = default.partition("/")[2] or (repo and (run(["gh", "api", f"repos/{repo}", "--jq", ".default_branch"]) or "").strip())
     if not repo or not base:
@@ -243,14 +251,17 @@ def judge(f, idle_s):
         if agents_idle and handles:
             return CLOSE, f"열린 PR {f['pr']}: worktree 는 두고 idle 터미널 {len(handles)}개만 닫음", handles
         return KEEP, f"열린 PR {f['pr']}" + ("" if agents_idle else ", 세션이 아직 조용하지 않음"), []
+    # Work only this card holds, with no Claude process left and every agent idle: nobody will come back to it.
+    forgotten = agents_idle and not f.get("claude")
     if f.get("dirty"):
-        return KEEP, "커밋 안 된 변경(추적 안 되는 파일 포함, ignored 제외)", []
+        why = "커밋 안 된 변경(추적 안 되는 파일 포함, ignored·도구 캐시 제외)"
+        return (ASK, why + ", 세션 없음: 커밋할지 버릴지", []) if forgotten else (KEEP, why, [])
     if f.get("unpushed") is None:
         return KEEP, "미push 커밋을 읽지 못함", []
     if f["unpushed"] == "copy":
         return ASK, "미push 커밋이 원격의 같은 메시지 커밋과 patch 가 다름(rebase 전 사본?): 지울지 사람이 판단", []
     if f["unpushed"] == "local":
-        return KEEP, "원격에 없는 커밋", []
+        return (ASK, "원격에 없는 커밋, 세션 없음: push 할지 버릴지", []) if forgotten else (KEEP, "원격에 없는 커밋", [])
     tail = (", 터미널 " + str(len(handles)) + "개 닫고" if handles else "") + (", 화면에 끝났다고 씀" if said_done else "")
     if f.get("pr"):
         if not f.get("carried") and not f.get("landed"):

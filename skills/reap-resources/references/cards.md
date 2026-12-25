@@ -16,11 +16,11 @@ worktree create`, an orchestration worker. The first row that matches decides.
 | 6 | A shell terminal wrote output within `reap.idle_minutes` (default 30) | 남김 |
 | 7 | The branch's PR could not be read (`gh`'s own error is in the reason) | 남김 |
 | 8 | Open PR, every agent idle | 터미널만 닫기: the listed terminals go, the worktree stays |
-| 9 | Changes, untracked files included (ignored files and Orca's regenerated `.agents/skills` copies aside) | 남김 |
+| 9 | Changes, untracked files included (ignored files, Orca's regenerated `.agents/skills` copies and untracked tool caches aside) | 사람 결정 when no Claude process is in the card and every agent is idle, else 남김 |
 | 10 | A commit off every remote whose message is on the remote with another patch | 사람 결정 |
-| 11 | A commit off every remote with no such message | 남김 |
+| 11 | A commit off every remote with no such message | as row 9 |
 | 12 | Merged or closed PR that carried HEAD (HEAD is its head or behind it), every agent idle | 삭제 |
-| 13 | No PR, HEAD on the remote default branch, no Claude session in the card, or every agent terminal said it is done | 삭제 |
+| 13 | No PR, HEAD on the remote default branch (in a repository with no remote: the local `init.defaultBranch`, `main` or `master`), no Claude session in the card, or every agent terminal said it is done | 삭제 |
 | 14 | Anything else (HEAD past a merged PR's head, no PR and HEAD off the default branch, an agent not idle yet) | 남김 |
 
 "Idle" for an agent: its transcript quiet for `reap.idle_minutes` (the terminal's own output time when it has no
@@ -30,6 +30,12 @@ transcript), or its screen says it is done. A Claude process in the card with no
 삭제 closes each listed terminal (`orca terminal close --terminal <handle>`, never `--all`), judges the card again
 once they have exited, moves its ignored files to the trash and runs `orca worktree rm --worktree path:<p>
 --run-hooks`. `apply` and the janitor's `reap` act only when the verdict and HEAD are still the plan's.
+
+Untracked tool caches are directories in `reap.TOOL_CACHES`: `.serena`, `.pytest_cache`, `__pycache__`,
+`.mypy_cache`, `.ruff_cache`, `node_modules/.vite`, `node_modules/.vitest-cache`. They go to the trash with the card. A
+changed tracked file, or any other untracked file (the rest of an untracked `node_modules` included: it can hold a
+linked or patched package), still counts as a change. A repository with no remote has no PR to read; one whose remote
+is not GitHub keeps rule 7.
 
 ## Traps the rule covers
 
