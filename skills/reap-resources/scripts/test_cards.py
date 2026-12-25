@@ -285,6 +285,12 @@ for extra in ("node_modules/left-pad/index.js", "notes.txt", "pkg/m.py", ".seren
     assert reap.regenerated_copies(wt) is None, extra
     assert real_verdict(wt)[0] == cards.ASK, (extra, real_verdict(wt))
     os.remove(p)
+# A repository that hides untracked files from `git status` still shows them to the janitor.
+git("config", "status.showUntrackedFiles", "no", cwd=repo)
+p = write(wt, "notes.txt")
+assert real_verdict(wt)[0] == cards.ASK, real_verdict(wt)
+os.remove(p)
+git("config", "--unset", "status.showUntrackedFiles", cwd=repo)
 # A cache directory holding a tracked file is the repository's own.
 write(repo, ".serena/cache/kept.txt")
 git("add", ".serena/cache/kept.txt", cwd=repo)

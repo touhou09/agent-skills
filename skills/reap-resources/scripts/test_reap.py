@@ -554,8 +554,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert reap.notify_asks(asks, st, "run:r1", ok, now=1000 + 12 * 86400) is True and len(calls) == 4
     other = [{**asks[0], "key": "card:/v/c1", "name": "/v/c1"}]
     assert reap.notify_asks(other, st, "run:r1", ok, now=1000 + 13 * 86400) is True and len(calls) == 5
+    body = calls[-1][calls[-1].index("--body") + 1]
+    assert body == "- v/c1: 커밋 안 된 변경", body
+    many = [card(f"d{i:02}", "사람 결정", "x") for i in range(23)]
+    assert reap.notify_asks(many, st, "run:r1", ok, now=1000 + 14 * 86400) is True and len(calls) == 6
+    body = calls[-1][calls[-1].index("--body") + 1]
+    assert body.count("\n") == 20 and "외 3개" in body and "scan --kinds card" in body, body
 with tempfile.TemporaryDirectory() as tmp:
-    assert reap.notify_asks([card("c1", "사람 결정", "x")], pathlib.Path(tmp), None, ok) is False and len(calls) == 5
+    assert reap.notify_asks([card("c1", "사람 결정", "x")], pathlib.Path(tmp), None, ok) is False and len(calls) == 6
 
 # Finder's trash auto-empty keeps every user-folder target unless a plain trash folder is set.
 saved = reap.user_folder_scan, reap.trash_auto_empty, os.environ.pop("AGENT_SKILLS_TRASH", None)

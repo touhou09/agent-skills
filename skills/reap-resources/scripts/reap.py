@@ -963,7 +963,7 @@ def worktree_facts(path, ledger_pr, live_turn, users_cwd, git=run):
     if ref:
         landed = None
     # Untracked files count: `orca worktree rm` would take new, never-added work with it.
-    status = git(["git", "-C", path, "status", "--porcelain"], check=False)
+    status = git(["git", "-C", path, "status", "--porcelain", "--untracked-files=normal"], check=False)
     copies = None
     if status and all(line.startswith("?? ") for line in status.splitlines()):
         copies = regenerated_copies(path, git)
@@ -1521,7 +1521,9 @@ def notify_asks(items, state_dir, inbox, send=run, now=None):
         return False
     if not user_folder_due(state_dir, now, kind="card-asks"):
         return False
-    body = "\n".join(f"- {os.path.basename(n)}: {w}" for n, w in asks[:20]) + (f"\n- 외 {len(asks) - 20}개" if len(asks) > 20 else "")
+    # Repository and card folder, so cards of the same name in two repositories read apart.
+    body = "\n".join(f"- {'/'.join(n.split('/')[-2:])}: {w}" for n, w in asks[:20]) + \
+        (f"\n- 외 {len(asks) - 20}개: 전체는 `reap.py scan --kinds card`" if len(asks) > 20 else "")
     if send(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
              f"reap-resources janitor: 사람이 정할 카드 {len(asks)}개", "--body", body, "--json"], check=False) is None:
         print(f"메모: {inbox} 로 보내지 못함", file=sys.stderr)
@@ -2063,7 +2065,10 @@ def main():
         code, targets = precheck(items, STATE, repeat=int(cfg.get("plan_repeat") or 2),
                                  notify=notify_unrun(cfg.get("inbox_to"), command))
         try:
-            notify_asks(items, STATE, cfg.get("inbox_to"))
+            import cards
+            # Only a full card scan says which cards need a person: an unread one is not an empty set.
+            if "card" in kinds and cards.UNREAD not in notes:
+                notify_asks(items, STATE, cfg.get("inbox_to"))
         except Exception as e:  # the message is a side note: the precheck's answer stands without it
             print(f"메모: 사람 결정 알림 실패: {e}", file=sys.stderr)
         # With targets the stamp waits for reap; with none, the day's sweep is this check.

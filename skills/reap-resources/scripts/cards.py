@@ -173,7 +173,8 @@ def gather(w, m, run=None):
     if (coord := reap.coordinator_in(p, m["rows"], m["cwd_of"], m["projects"])):
         return {**f, "protected": f"리드·오케스트레이터: {coord}"}
     head = (run(["git", "-C", p, "rev-parse", "HEAD"]) or "").strip()
-    status = run(["git", "-C", p, "status", "--porcelain"])
+    # Explicit, so a repository's status.showUntrackedFiles=no does not hide new files.
+    status = run(["git", "-C", p, "status", "--porcelain", "--untracked-files=normal"])
     if not head or status is None:
         return {**f, "unreadable": "git 상태를 읽지 못함"}
     copies = reap.regenerated_copies(p, lambda c, check=False: run(c)) \
@@ -307,12 +308,15 @@ def cards_listing(repo_list=()):
     return rows
 
 
+UNREAD = "orca worktree·워커·automation 목록이나 프로세스 cwd 를 읽지 못함: 카드는 판정하지 않는다"
+
+
 def scan(cfg, repo_list=(), notes=None):
     notes = [] if notes is None else notes
     m = read_machine(cfg)
     rows = cards_listing(repo_list)
     if rows is None or m["cwd_of"] is None or m["workers_unread"] or m["runners"] is None:
-        notes.append("orca worktree·워커·automation 목록이나 프로세스 cwd 를 읽지 못함: 카드는 판정하지 않는다")
+        notes.append(UNREAD)
         return [], notes
     items = []
     for w in rows:
