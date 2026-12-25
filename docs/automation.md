@@ -102,7 +102,9 @@ skills-sync setup disable <이름>         # 끄기
 휴지통 비우기도 하지 않지만, OS 설정(Finder의 "30일 후 휴지통에서 항목 제거")이 켜져 있으면 휴지통으로 옮긴 것은
 30일 뒤 지워진다. scan과 precheck는 이 설정을 `## 경보`로 알리고, 그동안 지정한 개인 폴더 항목은
 `$AGENT_SKILLS_TRASH`(일반 폴더)를 주지 않는 한 옮기지 않고 남긴다. reap이 거부되면 회차는 우회하지 않고 거부된
-명령을 `reap.inbox_to`로 보낸다.
+명령을 `reap.inbox_to`로 보낸다. 정리 대상이 없어 모델이 돌지 않는 회차에도, precheck는 '사람 결정' 카드 목록(카드와 이유)이
+바뀌면 `reap.inbox_to`로 한 번 보낸다. 하루 한 번까지, 빈 목록은 보내지 않고, 보내지 못하면 다음 회차에 다시 보낸다.
+'사람 결정'은 화면의 질문, rebase 전 사본, 그리고 Claude 프로세스가 없고 에이전트가 모두 idle인 카드의 커밋 안 된 변경·원격에 없는 커밋이다.
 
 ```bash
 python3 <reap.py 절대 경로> precheck     # 대상이 있으면 exit 0. 지난 reap 이 실패한 대상과 같으면 하루 동안, 같은 계획이 reap 없이 plan_repeat 번 쌓이면 하루 한 번만 exit 0
@@ -132,7 +134,7 @@ orca automations edit <id> --prompt "<schedule 이 출력한 --prompt 값>"   # 
 | L | 경고·위험 회차에 상위 소비자가 I·X·S·O로 판정된 카드에 속한다 |
 | W | 오케스트레이터의 `orch watch-cards`가 1시간 넘게 회차를 마치지 않았다. 대시보드 Needs you에는 collector가 올린다 |
 
-결과는 `<state>/patrol.jsonl`(발견, 해소, ack), `<state>/patrol-verdicts.json`(카드별 판정)에 남는다. X·E·L·O는 대시보드 Needs you에 올라가고 조건이 풀리거나 ack하면 빠진다. `orch inbox`와 `orch wait`는 그 카드를 띄운 세션(없으면 오케스트레이터)에 ack되지 않은 발견을 30분마다 다시 보여 준다. 처리한 세션은 `orch patrol ack <id>`로 닫는다. 순찰은 화면 입력, nudge, 터미널 닫기, 워커 종료, 카드 삭제를 하지 않는다. reap-hard와 pressure는 판정을 카드를 남기는 쪽으로만 쓴다(작업 중, 사람 대기, Run 워커).
+결과는 `<state>/patrol.jsonl`(발견, 해소, ack), `<state>/patrol-verdicts.json`(카드별 판정)에 남는다. X·E·L·O는 대시보드 Needs you에 올라가고 조건이 풀리거나 ack하면 빠진다. I도 카드를 띄운 세션이 없고 카드의 PR이 열려 있으면 Needs you에 올라가고, `reap.inbox_to`가 있으면 발생마다 한 번 메시지가 간다. `orch inbox`와 `orch wait`는 그 카드를 띄운 세션(없으면 오케스트레이터)에 ack되지 않은 발견을 30분마다 다시 보여 준다. 처리한 세션은 `orch patrol ack <id>`로 닫는다. 순찰은 화면 입력, nudge, 터미널 닫기, 워커 종료, 카드 삭제를 하지 않는다. reap-hard와 pressure는 판정을 카드를 남기는 쪽으로만 쓴다(작업 중, 사람 대기, Run 워커).
 
 ```bash
 orch patrol --once --dry-run   # 한 라운드를 판정만 하고 아무것도 쓰지 않는다

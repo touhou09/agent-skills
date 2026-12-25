@@ -62,6 +62,17 @@ def gh_repo(path, run):
 def landed(path, head, run):
     """(on_base, via): HEAD is on the remote default branch. A failed fetch (an SSO re-authorization, say) leaves
     the local origin/HEAD behind, so a local "no" is asked of GitHub again; a 404 there is a commit never pushed."""
+    if run(["git", "-C", path, "remote"]) == "":
+        # No remote at all: the local default branch is the only base there is, and a left-over origin ref is not one.
+        # It must be one plain answer: exactly one of main and master, and not the card's own branch. Full ref names,
+        # so a tag of the same name does not stand in for the branch.
+        found = [b for b in ("main", "master") if run(["git", "-C", path, "rev-parse", "--verify", "-q", "refs/heads/" + b])]
+        own = (run(["git", "-C", path, "symbolic-ref", "--short", "-q", "HEAD"]) or "").strip()
+        if len(found) != 1 or found[0] == own:
+            return None, "원격 없음, 로컬 기본 브랜치를 모름"
+        base = found[0]
+        on = run(["git", "-C", path, "merge-base", "--is-ancestor", head, "refs/heads/" + base]) is not None
+        return on, f"원격 없음, 로컬 {base}"
     default = (run(["git", "-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) or "").strip()
     if default and run(["git", "-C", path, "merge-base", "--is-ancestor", head, default]) is not None:
         return True, "로컬 " + default
@@ -164,7 +175,8 @@ def gather(w, m, run=None):
     if (coord := reap.coordinator_in(p, m["rows"], m["cwd_of"], m["projects"])):
         return {**f, "protected": f"리드·오케스트레이터: {coord}"}
     head = (run(["git", "-C", p, "rev-parse", "HEAD"]) or "").strip()
-    status = run(["git", "-C", p, "status", "--porcelain"])
+    # Explicit, so a repository's status.showUntrackedFiles=no, or a submodule's ignore=all, hides no change.
+    status = run(["git", "-C", p, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"])
     if not head or status is None:
         return {**f, "unreadable": "git 상태를 읽지 못함"}
     copies = reap.regenerated_copies(p, lambda c, check=False: run(c)) \
@@ -243,14 +255,17 @@ def judge(f, idle_s):
         if agents_idle and handles:
             return CLOSE, f"열린 PR {f['pr']}: worktree 는 두고 idle 터미널 {len(handles)}개만 닫음", handles
         return KEEP, f"열린 PR {f['pr']}" + ("" if agents_idle else ", 세션이 아직 조용하지 않음"), []
+    # Work only this card holds, with no Claude process left and every agent idle: nobody will come back to it.
+    forgotten = agents_idle and not f.get("claude")
     if f.get("dirty"):
-        return KEEP, "커밋 안 된 변경(추적 안 되는 파일 포함, ignored 제외)", []
+        why = "커밋 안 된 변경(추적 안 되는 파일 포함, ignored·도구 캐시 제외)"
+        return (ASK, why + ", 세션 없음: 커밋할지 버릴지", []) if forgotten else (KEEP, why, [])
     if f.get("unpushed") is None:
         return KEEP, "미push 커밋을 읽지 못함", []
     if f["unpushed"] == "copy":
         return ASK, "미push 커밋이 원격의 같은 메시지 커밋과 patch 가 다름(rebase 전 사본?): 지울지 사람이 판단", []
     if f["unpushed"] == "local":
-        return KEEP, "원격에 없는 커밋", []
+        return (ASK, "원격에 없는 커밋, 세션 없음: push 할지 버릴지", []) if forgotten else (KEEP, "원격에 없는 커밋", [])
     tail = (", 터미널 " + str(len(handles)) + "개 닫고" if handles else "") + (", 화면에 끝났다고 씀" if said_done else "")
     if f.get("pr"):
         if not f.get("carried") and not f.get("landed"):
@@ -295,12 +310,15 @@ def cards_listing(repo_list=()):
     return rows
 
 
+UNREAD = "orca worktree·워커·automation 목록이나 프로세스 cwd 를 읽지 못함: 카드는 판정하지 않는다"
+
+
 def scan(cfg, repo_list=(), notes=None):
     notes = [] if notes is None else notes
     m = read_machine(cfg)
     rows = cards_listing(repo_list)
     if rows is None or m["cwd_of"] is None or m["workers_unread"] or m["runners"] is None:
-        notes.append("orca worktree·워커·automation 목록이나 프로세스 cwd 를 읽지 못함: 카드는 판정하지 않는다")
+        notes.append(UNREAD)
         return [], notes
     items = []
     for w in rows:

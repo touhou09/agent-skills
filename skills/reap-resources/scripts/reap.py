@@ -36,7 +36,8 @@ reap.program_days to <programs>/_archive unless it has a resume or handoff note;
 older than reap.state_days and rotates sync.log past reap.log_max_kb. precheck scans the janitor kinds, and user-folder,
 program, state-file, branch and worktree (only those whose directory is gone) at most once a day, writes janitor-plan.json
 to the state dir and exits 0 when there are targets, except: the set the last reap failed on, for a day; and a set already
-planned reap.plan_repeat times with no reap since, retried once a day, with one message to reap.inbox_to. precheck --load
+planned reap.plan_repeat times with no reap since, retried once a day, with one message to reap.inbox_to. It also
+sends reap.inbox_to the 사람 결정 cards when that set changes, at most once a day (notify_asks). precheck --load
 first exits 1 unless the 5-minute load is at reap.load_limit, the periodic janitor is on, and no precheck ran
 within reap.load_cooldown_minutes (default 60). schedule prints the `orca automations create` command (--load: the load job); only --write runs it.
 """
@@ -872,20 +873,42 @@ def orca_shell(pid, rows):
     return False
 
 
+# Directories only a tool writes, matched at the end of a directory path at any depth. Not node_modules itself: it can
+# hold a linked or hand-patched package. Only the caches tools keep inside it are listed.
+TOOL_CACHES = (".serena/cache", ".pytest_cache", "__pycache__", ".mypy_cache", ".ruff_cache", "node_modules/.vite",
+               "node_modules/.vitest-cache")
+
+
+def tool_cache(parts):
+    """The cache directory holding the file at parts (its path split on /), or None."""
+    for i in range(1, len(parts)):
+        d = "/".join(parts[:i])
+        if any(d == c or d.endswith("/" + c) for c in TOOL_CACHES):
+            return d
+    return None
+
+
 def regenerated_copies(path, git=run):
-    """Untracked `.agents/skills/<name>/` directories whose `.claude/skills/<name>` is tracked: Orca regenerates them
-    from the tracked skill. [] when nothing is untracked; None when anything else is, or a read failed."""
+    """Untracked directories that hold no one's work: `.agents/skills/<name>/` whose `.claude/skills/<name>` is
+    tracked (Orca regenerates them from the tracked skill), and TOOL_CACHES. [] when nothing is untracked; None when
+    anything else is, or a read failed."""
     untracked = git(["git", "-C", path, "ls-files", "--others", "--exclude-standard", "-z"], check=False)
     if untracked is None:
         return None
-    names = set()
+    names, caches = set(), set()
     for f in filter(None, untracked.split("\0")):
         parts = f.split("/")
+        if (c := tool_cache(parts)):
+            caches.add(c)
+            continue
         if len(parts) < 4 or parts[:2] != [".agents", "skills"]:
             return None
         names.add(parts[2])
+    # A tracked file inside makes the directory the repo's own: trashing it would take that file too.
+    if caches and git(["git", "-C", path, "ls-files", "-z", "--", *sorted(caches)], check=False) != "":
+        return None
     if not names:
-        return []
+        return sorted(caches)
     tracked = git(["git", "-C", path, "ls-files", "-z", "--", ".claude/skills", ".agents/skills"], check=False)
     if tracked is None:
         return None
@@ -893,12 +916,14 @@ def regenerated_copies(path, git=run):
     # A tracked file beside them makes the directory the repo's own, not a copy.
     if any((".claude", "skills", n) not in have or (".agents", "skills", n) in have for n in names):
         return None
-    return sorted(f".agents/skills/{n}" for n in names)
+    return sorted([f".agents/skills/{n}" for n in names] + list(caches))
 
 
 def branch_pr(path, git=run, head=None):
     """(owner/repo#N or None, unread) for the branch checked out at path, else for a PR whose head commit is HEAD:
     a card that pushed HEAD under another branch name has its PR only there."""
+    if git(["git", "-C", path, "remote"], check=False) == "":
+        return None, False  # no remote: no PR can exist
     branch = (git(["git", "-C", path, "branch", "--show-current"], check=False) or "").strip()
     repo = (branch or head) and origin_repo(path, git)
     prs = branch and repo and git(["gh", "pr", "list", "-R", f"github.com/{repo}", "--head", branch, "--state", "all",
@@ -938,7 +963,7 @@ def worktree_facts(path, ledger_pr, live_turn, users_cwd, git=run):
     if ref:
         landed = None
     # Untracked files count: `orca worktree rm` would take new, never-added work with it.
-    status = git(["git", "-C", path, "status", "--porcelain"], check=False)
+    status = git(["git", "-C", path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], check=False)
     copies = None
     if status and all(line.startswith("?? ") for line in status.splitlines()):
         copies = regenerated_copies(path, git)
@@ -1475,6 +1500,39 @@ def notify_unrun(inbox, command, send=run):
     return notify
 
 
+def notify_asks(items, state_dir, inbox, send=run, now=None):
+    """One Orca message to reap.inbox_to listing the cards judged 사람 결정, when that set is new: at most once a day,
+    never for an empty set; a failed send leaves nothing recorded, so the next round tries again. True once sent."""
+    asks = sorted((i["name"], i["why"][:120]) for i in items if i.get("kind") == "card" and i.get("verdict") == "사람 결정")
+    if not inbox:
+        return False
+    digest = hashlib.sha256(json.dumps(asks).encode()).hexdigest()
+    last = {}
+    with contextlib.suppress(OSError, ValueError):
+        last = json.loads((state_dir / "card-asks-last.json").read_text())
+    last = last if isinstance(last, dict) else {}
+    if last.get("set") == digest:
+        return False
+    file = state_dir / "card-asks-last.json"
+    if not asks:
+        # Seen empty, so the same cards coming back later are news again; the last send's time stays.
+        state_dir.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"at": last.get("at") or 0, "set": digest}))
+        return False
+    if not user_folder_due(state_dir, now, kind="card-asks"):
+        return False
+    # Repository and card folder, so cards of the same name in two repositories read apart.
+    body = "\n".join(f"- {'/'.join(n.split('/')[-2:])}: {w}" for n, w in asks[:20]) + \
+        (f"\n- 외 {len(asks) - 20}개: 전체는 `reap.py scan --kinds card`" if len(asks) > 20 else "")
+    if send(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
+             f"reap-resources janitor: 사람이 정할 카드 {len(asks)}개", "--body", body, "--json"], check=False) is None:
+        print(f"메모: {inbox} 로 보내지 못함", file=sys.stderr)
+        return False
+    state_dir.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"at": now or time.time(), "set": digest}))
+    return True
+
+
 TRIGGER = "17 */3 * * *"
 # A busy machine is when finished cards cost the most, so a second job looks at the load between rounds; its precheck
 # reads only the load average unless the load is at the limit, and wakes nothing within the cooldown of any round.
@@ -2006,6 +2064,13 @@ def main():
         command = round_cmd(pathlib.Path(__file__).resolve(), STATE, ledger_path(), "reap", "--plan", str(STATE / "janitor-plan.json"))
         code, targets = precheck(items, STATE, repeat=int(cfg.get("plan_repeat") or 2),
                                  notify=notify_unrun(cfg.get("inbox_to"), command))
+        try:
+            import cards
+            # Only a full card scan says which cards need a person: an unread one is not an empty set.
+            if "card" in kinds and cards.UNREAD not in notes:
+                notify_asks(items, STATE, cfg.get("inbox_to"))
+        except Exception as e:  # the message is a side note: the precheck's answer stands without it
+            print(f"메모: 사람 결정 알림 실패: {e}", file=sys.stderr)
         # With targets the stamp waits for reap; with none, the day's sweep is this check.
         for k in set(DAILY) & kinds:
             if not any(i["target"] for i in items if i["kind"] == k):

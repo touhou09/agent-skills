@@ -426,7 +426,7 @@ def fake_git(prs):
         if cmd[0] == "gh":
             return json.dumps(prs)
         return {"--git-common-dir": "/r/.git\n", "--show-current": "fix\n", "HEAD": "h2\n",
-                "origin": "git@github.com:acme/app.git\n"}.get(cmd[-1], "")
+                "origin": "git@github.com:acme/app.git\n", "remote": "origin\n"}.get(cmd[-1], "")
     return git
 fork = {"number": 7, "url": "https://github.com/other/app/pull/7", "isCrossRepository": True}
 mine = {"number": 2, "url": "https://github.com/acme/app/pull/2", "isCrossRepository": False}
@@ -525,6 +525,43 @@ assert calls[0][calls[0].index("--type") + 1] == "status", calls
 assert "--type status" in reap.schedule_prompt("reap.py", pathlib.Path("/s"), inbox="run:r1")
 assert reap.notify_unrun(None, "x", send)(2) is False and len(calls) == 1
 assert reap.notify_unrun("run:r1", "x", lambda argv, check: None)(2) is False
+
+# The precheck tells reap.inbox_to which cards need a person (사람 결정): when that set changes, at most once a day,
+# never an empty set, and a failed send is tried again on the next round. No inbox_to: nothing is sent.
+def card(name, verdict, why):
+    return {"kind": "card", "key": f"card:/w/{name}", "name": f"/w/{name}", "target": False, "verdict": verdict, "why": why}
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    st, calls = pathlib.Path(tmp), []
+    ok = lambda argv, check: calls.append(argv) or "{}"
+    asks = [card("c1", "사람 결정", "커밋 안 된 변경"), card("c2", "남김", "열린 PR"),
+            {"kind": "tmpdir", "key": "tmpdir:/a", "name": "/a", "target": True, "why": "x"}]
+    assert reap.notify_asks(asks, st, "run:r1", ok, now=1000) is True and len(calls) == 1, calls
+    assert calls[0][:5] == ["orca", "orchestration", "send", "--to", "run:r1"], calls
+    body = calls[0][calls[0].index("--body") + 1]
+    assert "c1: 커밋 안 된 변경" in body and "c2" not in body, body
+    assert reap.notify_asks(asks, st, "run:r1", ok, now=1000 + 3 * 86400) is False and len(calls) == 1, "same set"
+    more = asks + [card("c3", "사람 결정", "에이전트가 사람의 답을 기다림(화면)")]
+    assert reap.notify_asks(more, st, "run:r1", ok, now=1000 + 3600) is False and len(calls) == 1, "once a day"
+    assert reap.notify_asks(more, st, "run:r1", ok, now=1000 + 86400) is True and len(calls) == 2
+    assert reap.notify_asks(asks[1:], st, "run:r1", ok, now=1000 + 9 * 86400) is False and len(calls) == 2, "empty set"
+    fails = []
+    assert reap.notify_asks(asks, st, "run:r1", lambda argv, check: fails.append(argv), now=1000 + 10 * 86400) is False
+    assert fails and reap.notify_asks(asks, st, "run:r1", ok, now=1000 + 10 * 86400 + 60) is True and len(calls) == 3
+    # The same cards coming back after an empty round are news again; a card of the same name elsewhere is another card.
+    assert reap.notify_asks(asks[1:], st, "run:r1", ok, now=1000 + 11 * 86400) is False and len(calls) == 3
+    assert reap.notify_asks(asks, st, "run:r1", ok, now=1000 + 12 * 86400) is True and len(calls) == 4
+    other = [{**asks[0], "key": "card:/v/c1", "name": "/v/c1"}]
+    assert reap.notify_asks(other, st, "run:r1", ok, now=1000 + 13 * 86400) is True and len(calls) == 5
+    body = calls[-1][calls[-1].index("--body") + 1]
+    assert body == "- v/c1: 커밋 안 된 변경", body
+    many = [card(f"d{i:02}", "사람 결정", "x") for i in range(23)]
+    assert reap.notify_asks(many, st, "run:r1", ok, now=1000 + 14 * 86400) is True and len(calls) == 6
+    body = calls[-1][calls[-1].index("--body") + 1]
+    assert body.count("\n") == 20 and "외 3개" in body and "scan --kinds card" in body, body
+with tempfile.TemporaryDirectory() as tmp:
+    assert reap.notify_asks([card("c1", "사람 결정", "x")], pathlib.Path(tmp), None, ok) is False and len(calls) == 6
 
 # Finder's trash auto-empty keeps every user-folder target unless a plain trash folder is set.
 saved = reap.user_folder_scan, reap.trash_auto_empty, os.environ.pop("AGENT_SKILLS_TRASH", None)

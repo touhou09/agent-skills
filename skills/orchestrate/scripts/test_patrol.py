@@ -10,6 +10,7 @@ os.environ["AGENT_SKILLS_PATROL"] = "off"
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "reap-resources" / "scripts"))
 import card_watch, fleet, patrol, reap, sent, tidy  # noqa: E402
+reap.CONFIG = tmp / "agent-skills.json"  # never the machine's own inbox_to
 
 NOW = 1_800_000_000.0
 T = dt.datetime.fromtimestamp(NOW, dt.timezone.utc)
@@ -315,5 +316,51 @@ assert "120분 전" in items[0]["title"]
 scans["ho"] = (NOW - 60, 180)
 assert fleet.watcher_items(sessions, T, scans.get) == []
 assert fleet.watcher_items(sessions, T, lambda h: None)[0]["key"] == "watch:ho:0"
+
+# An idle card whose starter session is gone and whose PR is open reaches nobody's inbox: it goes to Needs you, and
+# one message goes to reap.inbox_to. An owned card, or one whose PR is not open, stays an ordinary I.
+reap.CONFIG.write_text(json.dumps({"reap": {"inbox_to": "run:r1"}}))
+sent, down, run0 = [], [True], reap.run
+reap.run = lambda argv, check=True, **k: None if down[0] else sent.append(argv) or "{}"
+cards4 = ("/w/n", "/w/m", "/w/k", "/w/q")
+def pr_facts(k_state):
+    return facts(terminals=[term(f"h{i}", c) for i, c in enumerate(cards4)], tails={c: (idle(40), None) for c in cards4},
+                 sessions=[{"id": "sn", "path": "/w/n", "linked_pr": {"key": "acme/app#4"}},
+                           {"id": "sm", "path": "/w/m", "parent": "so", "linked_pr": {"key": "acme/app#5"}},
+                           {"id": "so", "path": "/w/o", "terminals": [{"agent": True, "handle": "ho"}]},
+                           {"id": "sk", "path": "/w/k", "linked_pr": {"key": "acme/app#6"}},
+                           {"id": "sq", "path": "/w/q"}],
+                 # q's PR is not linked in Orca: the dashboard found it by branch for q's session.
+                 prs={"acme/app#4": {"state": "OPEN"}, "acme/app#5": {"state": "OPEN"}, "acme/app#6": {"state": k_state},
+                      "acme/app#7": {"state": "OPEN", "session": "sq"}})
+def shown_cards():
+    return sorted(c for c, i in ids.items() for k in fleet.external_items() if k["key"].split(":")[2] == i)
+found, pv, _ = patrol.judge(pr_facts(None), {})
+assert codes(found) == [("I", "k"), ("I", "m"), ("I", "n"), ("I", "q")], found
+ids = {f["card"]: f["id"] for f in found}
+# The first send fails: the item is up, and the message is tried again the next round.
+patrol.write_round(found, pv, False, NOW + 500)
+assert shown_cards() == ["n", "q"] and sent == [], (shown_cards(), sent)
+down[0] = False
+patrol.write_round(found, pv, False, NOW + 560)
+assert [a[:5] for a in sent] == [["orca", "orchestration", "send", "--to", "run:r1"]] * 2, sent
+assert sorted(a[a.index("--body") + 1].split()[0] for a in sent) == ["acme/app#4", "acme/app#7"], sent
+patrol.write_round(found, pv, False, NOW + 620)
+assert len(sent) == 2, "once per occurrence"
+# k's PR opens while the same turn stays idle: it goes up then, and down again when the PR closes.
+found, pv, _ = patrol.judge(pr_facts("OPEN"), {})
+patrol.write_round(found, pv, False, NOW + 680)
+assert shown_cards() == ["k", "n", "q"] and len(sent) == 3 and "acme/app#6" in sent[2][sent[2].index("--body") + 1]
+# A round that cannot read state.json sees no owner and no PR: it keeps what the log says.
+patrol.write_round([{**f, "owner": None, "open_pr": None} for f in found], pv, False, NOW + 710, failed={"state"})
+assert shown_cards() == ["k", "n", "q"] and len(sent) == 3, shown_cards()
+found, pv, _ = patrol.judge(pr_facts("MERGED"), {})
+patrol.write_round(found, pv, False, NOW + 740)
+assert shown_cards() == ["n", "q"] and len(sent) == 3, shown_cards()
+patrol.ack([ids["n"], ids["q"]])
+assert fleet.external_items() == [] and len(sent) == 3, "ack resolves it"
+patrol.write_round([], pv, False, NOW + 800)
+reap.run = run0
+reap.CONFIG.unlink()
 
 print("test_patrol: ok")

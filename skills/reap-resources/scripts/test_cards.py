@@ -1,5 +1,5 @@
 """Card verdicts of cards.py from fake git, gh and orca output. Run: python3 test_cards.py"""
-import json, pathlib, sys, tempfile
+import json, os, pathlib, subprocess, sys, tempfile
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import cards, reap
 
@@ -128,7 +128,8 @@ f = cards.gather({"path": CARD}, m, with_carried(**other))
 v = cards.judge(f, IDLE)
 assert v[0] == cards.ASK and "patch" in v[1], v
 f = cards.gather({"path": CARD}, m, with_carried(ahead="c1\n", remote_log=""))
-assert cards.judge(f, IDLE)[:2] == (cards.KEEP, "원격에 없는 커밋"), cards.judge(f, IDLE)
+v = cards.judge(f, IDLE)
+assert v[0] == cards.ASK and "원격에 없는 커밋" in v[1], v  # no session left: a person decides
 # A PR that carried HEAD needs no patch check: a squash merge and a deleted branch leave its commits on no remote.
 assert verdict(machine(prs=MERGED), branch_prs=[PR], ahead="c1\n")[0] == cards.REMOVE
 
@@ -176,7 +177,7 @@ assert v[0] == cards.ASK, v
 v = verdict(m, local_landed=True, terminals=[term("a1", True, 20 * 60, ["❯"])])
 assert v[0] == cards.KEEP and "Claude 세션이 있음" in v[1], v
 v = verdict(m, local_landed=True, status=" M a.py\n", terminals=[term("a1", True, 20 * 60, done)])
-assert v[0] == cards.KEEP and "변경" in v[1], v
+assert v[0] == cards.ASK and "변경" in v[1], v
 
 # Protected cards are never read further: the main checkout, a pinned card, a lead by name, this session's own card,
 # an automation's runner, a live worker turn.
@@ -217,5 +218,130 @@ cards.read_machine, cards.cards_listing, cards.gather, reap.run = saved
 assert "card" in reap.SCHEDULED and "orca-worktree" not in reap.SCHEDULED and "done-card" not in reap.SCHEDULED
 prompt = reap.schedule_prompt(pathlib.Path("/x/reap.py"), pathlib.Path("/s"))
 assert "사람 결정" in prompt, prompt
+
+# Uncommitted or unpushed work on a card with no live session and no recent activity goes to a person (사람 결정);
+# a Claude process in the card, or an agent not idle yet, keeps it quietly. Neither is ever removed.
+v = verdict(local_landed=True, status=" M a.py\n")
+assert v[0] == cards.ASK and "커밋 안 된 변경" in v[1], v
+m = machine(rows={40: row(40, "claude")}, cwd_of={40: CARD}, quiet=3 * 3600)
+v = verdict(m, local_landed=True, status=" M a.py\n")
+assert v[0] == cards.KEEP and "커밋 안 된 변경" in v[1], v
+v = verdict(machine(quiet=10 * 60), local_landed=True, status="?? notes.txt\n", terminals=[term("a1", True, 20 * 60)])
+assert v[0] == cards.KEEP and "커밋 안 된 변경" in v[1], v
+m = machine(rows={40: row(40, "claude")}, cwd_of={40: CARD}, quiet=3 * 3600, prs=CLOSED_OLD)
+f = cards.gather({"path": CARD}, m, with_carried(ahead="c1\n", remote_log=""))
+assert cards.judge(f, IDLE)[:2] == (cards.KEEP, "원격에 없는 커밋"), cards.judge(f, IDLE)
+
+
+# Real repositories: git answers for itself, gh and orca are the fakes above.
+def git(*a, cwd):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", *a], cwd=cwd, check=True,
+                   capture_output=True)
+
+
+def real_git(**kw):
+    other = fake(**kw)
+    return lambda cmd, cwd=None, input=None, errors=None: (cards.sh if cmd[0] == "git" else other)(
+        cmd, cwd=cwd, input=input, errors=errors)
+
+
+def write(root, rel, text="x"):
+    path = os.path.join(root, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    pathlib.Path(path).write_text(text)
+    return path
+
+
+def real_verdict(path, m=None):
+    return cards.judge(cards.gather({"path": path}, m or machine(), real_git()), IDLE)
+
+
+repo = reap.real(tempfile.mkdtemp())
+git("init", "-q", "-b", "main", cwd=repo)
+write(repo, "a.py")
+git("add", "a.py", cwd=repo)
+git("commit", "-q", "-m", "init", cwd=repo)
+wt = os.path.join(reap.real(tempfile.mkdtemp()), "wt")
+git("worktree", "add", "-q", "-b", "feat", wt, cwd=repo)
+
+# A repository with no remote: HEAD on the local default branch and nothing uncommitted is done.
+v = real_verdict(wt)
+assert v[0] == cards.REMOVE and "원격 없음" in v[1], v
+
+# Untracked tool caches are not work; they go with the card. A tracked change, an untracked file outside the list
+# (one inside node_modules included) and a commit off main still keep it, and a live Claude session keeps it too.
+caches = [".serena/cache/x.pkl", "node_modules/.vite/deps/a.js", "node_modules/.vitest-cache/r.json",
+          "pkg/__pycache__/m.pyc", ".pytest_cache/v/x"]
+for c in caches:
+    write(wt, c)
+assert reap.regenerated_copies(wt) == sorted([".pytest_cache", ".serena/cache", "node_modules/.vite",
+                                               "node_modules/.vitest-cache", "pkg/__pycache__"]), reap.regenerated_copies(wt)
+v = real_verdict(wt)
+assert v[0] == cards.REMOVE, v
+m = machine(rows={40: row(40, "claude")}, cwd_of={40: wt}, quiet=3 * 3600)
+assert real_verdict(wt, m)[0] == cards.KEEP, real_verdict(wt, m)
+for extra in ("node_modules/left-pad/index.js", "notes.txt", "pkg/m.py", ".serena/project.yml", ".serena/memories/d.md"):
+    p = write(wt, extra)
+    assert reap.regenerated_copies(wt) is None, extra
+    assert real_verdict(wt)[0] == cards.ASK, (extra, real_verdict(wt))
+    os.remove(p)
+# A repository that hides untracked files from `git status` still shows them to the janitor.
+git("config", "status.showUntrackedFiles", "no", cwd=repo)
+p = write(wt, "notes.txt")
+assert real_verdict(wt)[0] == cards.ASK, real_verdict(wt)
+os.remove(p)
+git("config", "--unset", "status.showUntrackedFiles", cwd=repo)
+# A cache directory holding a tracked file is the repository's own.
+write(repo, ".serena/cache/kept.txt")
+git("add", ".serena/cache/kept.txt", cwd=repo)
+git("commit", "-q", "-m", "serena config", cwd=repo)
+git("merge", "-q", "--ff-only", "main", cwd=wt)
+assert reap.regenerated_copies(wt) is None and real_verdict(wt)[0] == cards.ASK, real_verdict(wt)
+git("rm", "-q", "--cached", ".serena/cache/kept.txt", cwd=repo)
+git("commit", "-q", "-m", "drop serena config", cwd=repo)
+git("merge", "-q", "--ff-only", "main", cwd=wt)
+assert real_verdict(wt)[0] == cards.REMOVE, real_verdict(wt)
+write(wt, "a.py", "changed")
+v = real_verdict(wt)
+assert v[0] == cards.ASK and "커밋 안 된 변경" in v[1], v
+git("checkout", "--", "a.py", cwd=wt)
+git("commit", "-q", "--allow-empty", "-m", "more", cwd=wt)
+v = real_verdict(wt)
+assert v[0] == cards.ASK and "원격에 없는 커밋" in v[1], v
+# A tag named like the branch, or an origin ref left behind with no remote, does not make the commit landed.
+git("tag", "main", "HEAD", cwd=wt)
+assert real_verdict(wt)[0] == cards.ASK, real_verdict(wt)
+git("tag", "-d", "main", cwd=wt)
+git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=wt)
+git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=wt)
+assert real_verdict(wt)[0] != cards.REMOVE, real_verdict(wt)
+git("symbolic-ref", "-d", "refs/remotes/origin/HEAD", cwd=wt)
+git("update-ref", "-d", "refs/remotes/origin/main", cwd=wt)
+git("reset", "-q", "--hard", "main", cwd=wt)
+assert real_verdict(wt)[0] == cards.REMOVE
+# Two local default branches (main and master) are no one answer.
+git("branch", "master", "HEAD", cwd=wt)
+assert real_verdict(wt)[0] != cards.REMOVE, real_verdict(wt)
+git("branch", "-D", "master", cwd=wt)
+# A change inside a submodule set to ignore=all is still a change.
+sub_repo = reap.real(tempfile.mkdtemp())
+git("init", "-q", "-b", "main", cwd=sub_repo)
+write(sub_repo, "s.py")
+git("add", "s.py", cwd=sub_repo)
+git("commit", "-q", "-m", "s", cwd=sub_repo)
+git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_repo, "sub", cwd=wt)
+git("config", "-f", ".gitmodules", "submodule.sub.ignore", "all", cwd=wt)
+git("add", ".gitmodules", cwd=wt)
+git("commit", "-q", "-m", "sub", cwd=wt)
+git("merge", "-q", "--ff-only", "feat", cwd=repo)
+assert real_verdict(wt)[0] == cards.REMOVE, real_verdict(wt)
+write(wt, "sub/s.py", "changed")
+assert real_verdict(wt)[0] != cards.REMOVE, real_verdict(wt)
+git("checkout", "--", "s.py", cwd=os.path.join(wt, "sub"))
+
+# A remote whose PRs cannot be read (not GitHub) stays kept, as before.
+git("remote", "add", "origin", "https://example.test/acme/app.git", cwd=repo)
+v = real_verdict(wt)
+assert v[0] == cards.KEEP and "읽지 못함" in v[1], v
 
 print("ok")
