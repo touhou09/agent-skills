@@ -319,6 +319,25 @@ git("symbolic-ref", "-d", "refs/remotes/origin/HEAD", cwd=wt)
 git("update-ref", "-d", "refs/remotes/origin/main", cwd=wt)
 git("reset", "-q", "--hard", "main", cwd=wt)
 assert real_verdict(wt)[0] == cards.REMOVE
+# Two local default branches (main and master) are no one answer.
+git("branch", "master", "HEAD", cwd=wt)
+assert real_verdict(wt)[0] != cards.REMOVE, real_verdict(wt)
+git("branch", "-D", "master", cwd=wt)
+# A change inside a submodule set to ignore=all is still a change.
+sub_repo = reap.real(tempfile.mkdtemp())
+git("init", "-q", "-b", "main", cwd=sub_repo)
+write(sub_repo, "s.py")
+git("add", "s.py", cwd=sub_repo)
+git("commit", "-q", "-m", "s", cwd=sub_repo)
+git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub_repo, "sub", cwd=wt)
+git("config", "-f", ".gitmodules", "submodule.sub.ignore", "all", cwd=wt)
+git("add", ".gitmodules", cwd=wt)
+git("commit", "-q", "-m", "sub", cwd=wt)
+git("merge", "-q", "--ff-only", "feat", cwd=repo)
+assert real_verdict(wt)[0] == cards.REMOVE, real_verdict(wt)
+write(wt, "sub/s.py", "changed")
+assert real_verdict(wt)[0] != cards.REMOVE, real_verdict(wt)
+git("checkout", "--", "s.py", cwd=os.path.join(wt, "sub"))
 
 # A remote whose PRs cannot be read (not GitHub) stays kept, as before.
 git("remote", "add", "origin", "https://example.test/acme/app.git", cwd=repo)

@@ -500,6 +500,10 @@ def write_round(findings, verdicts, dry, now, failed=()):
     (the session that started its card, or nobody once that session is gone). (new, cleared)."""
     rows = log_rows()
     live = standing(rows)
+    if "state" in failed:
+        # Owners and PRs come from state.json: a round that could not read it keeps what the log says.
+        findings = [{**f, **{k: live[f["id"]].get(k) for k in ("owner", "open_pr", "title")}} if f["id"] in live else f
+                    for f in findings]
     at = fleet.iso(dt.datetime.fromtimestamp(now, dt.timezone.utc))
     ids = {f["id"] for f in findings}
     new = [f for f in findings if f["id"] not in live]

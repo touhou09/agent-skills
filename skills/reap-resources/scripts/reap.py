@@ -963,7 +963,7 @@ def worktree_facts(path, ledger_pr, live_turn, users_cwd, git=run):
     if ref:
         landed = None
     # Untracked files count: `orca worktree rm` would take new, never-added work with it.
-    status = git(["git", "-C", path, "status", "--porcelain", "--untracked-files=normal"], check=False)
+    status = git(["git", "-C", path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"], check=False)
     copies = None
     if status and all(line.startswith("?? ") for line in status.splitlines()):
         copies = regenerated_copies(path, git)

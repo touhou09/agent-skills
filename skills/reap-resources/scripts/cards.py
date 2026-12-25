@@ -64,11 +64,13 @@ def landed(path, head, run):
     the local origin/HEAD behind, so a local "no" is asked of GitHub again; a 404 there is a commit never pushed."""
     if run(["git", "-C", path, "remote"]) == "":
         # No remote at all: the local default branch is the only base there is, and a left-over origin ref is not one.
-        # Full ref names, so a tag of the same name does not stand in for the branch.
-        names = [(run(["git", "-C", path, "config", "init.defaultBranch"]) or "").strip(), "main", "master"]
-        base = next((b for b in names if b and run(["git", "-C", path, "rev-parse", "--verify", "-q", "refs/heads/" + b])), None)
-        if not base:
+        # It must be one plain answer: exactly one of main and master, and not the card's own branch. Full ref names,
+        # so a tag of the same name does not stand in for the branch.
+        found = [b for b in ("main", "master") if run(["git", "-C", path, "rev-parse", "--verify", "-q", "refs/heads/" + b])]
+        own = (run(["git", "-C", path, "symbolic-ref", "--short", "-q", "HEAD"]) or "").strip()
+        if len(found) != 1 or found[0] == own:
             return None, "원격 없음, 로컬 기본 브랜치를 모름"
+        base = found[0]
         on = run(["git", "-C", path, "merge-base", "--is-ancestor", head, "refs/heads/" + base]) is not None
         return on, f"원격 없음, 로컬 {base}"
     default = (run(["git", "-C", path, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]) or "").strip()
@@ -173,8 +175,8 @@ def gather(w, m, run=None):
     if (coord := reap.coordinator_in(p, m["rows"], m["cwd_of"], m["projects"])):
         return {**f, "protected": f"리드·오케스트레이터: {coord}"}
     head = (run(["git", "-C", p, "rev-parse", "HEAD"]) or "").strip()
-    # Explicit, so a repository's status.showUntrackedFiles=no does not hide new files.
-    status = run(["git", "-C", p, "status", "--porcelain", "--untracked-files=normal"])
+    # Explicit, so a repository's status.showUntrackedFiles=no, or a submodule's ignore=all, hides no change.
+    status = run(["git", "-C", p, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"])
     if not head or status is None:
         return {**f, "unreadable": "git 상태를 읽지 못함"}
     copies = reap.regenerated_copies(p, lambda c, check=False: run(c)) \

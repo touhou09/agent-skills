@@ -351,6 +351,9 @@ assert len(sent) == 2, "once per occurrence"
 found, pv, _ = patrol.judge(pr_facts("OPEN"), {})
 patrol.write_round(found, pv, False, NOW + 680)
 assert shown_cards() == ["k", "n", "q"] and len(sent) == 3 and "acme/app#6" in sent[2][sent[2].index("--body") + 1]
+# A round that cannot read state.json sees no owner and no PR: it keeps what the log says.
+patrol.write_round([{**f, "owner": None, "open_pr": None} for f in found], pv, False, NOW + 710, failed={"state"})
+assert shown_cards() == ["k", "n", "q"] and len(sent) == 3, shown_cards()
 found, pv, _ = patrol.judge(pr_facts("MERGED"), {})
 patrol.write_round(found, pv, False, NOW + 740)
 assert shown_cards() == ["n", "q"] and len(sent) == 3, shown_cards()
