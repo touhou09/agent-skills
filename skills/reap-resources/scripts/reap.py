@@ -200,6 +200,8 @@ def busy_shells(claude, rows):
 
 
 # The Codex plugin's app-server broker: started detached by a review, it outlives the review and the session.
+# ponytail: ps joins argv with spaces, so a path holding a space is not read; that broker counts as busy and keeps
+# the card. Read argv boundaries (sysctl KERN_PROCARGS2, /proc/<pid>/cmdline) if such a path shows up.
 CODEX_BROKER = re.compile(r"\S+ \S*/app-server-broker\.mjs serve .*--endpoint unix:(\S+)")
 
 

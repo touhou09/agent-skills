@@ -264,18 +264,20 @@ if reap.shutil.which("lsof") or os.path.exists("/usr/sbin/lsof"):
     srv = subprocess.Popen([sys.executable, "-c", "import socket,sys,time; s=socket.socket(socket.AF_UNIX); "
                             "s.bind(sys.argv[1]); s.listen(); print(1, flush=True); c=s.accept(); time.sleep(30)", sock],
                            stdout=subprocess.PIPE, text=True)
-    srv.stdout.readline()
-    fake_rows = {srv.pid: row(srv.pid, BROKER.replace("/t/b.sock", sock))}
-    assert reap.broker_idle(srv.pid, fake_rows)
-    import socket as _socket
-    cli = _socket.socket(_socket.AF_UNIX)
-    cli.connect(sock)
-    import time as _time
-    _time.sleep(0.3)
-    assert not reap.broker_idle(srv.pid, fake_rows)
-    cli.close()
-    srv.kill()
-    srv.wait()
+    try:
+        srv.stdout.readline()
+        fake_rows = {srv.pid: row(srv.pid, BROKER.replace("/t/b.sock", sock))}
+        assert reap.broker_idle(srv.pid, fake_rows)
+        import socket as _socket, time as _time
+        with _socket.socket(_socket.AF_UNIX) as cli:
+            cli.connect(sock)
+            _time.sleep(0.3)
+            assert not reap.broker_idle(srv.pid, fake_rows)
+    finally:
+        srv.kill()
+        srv.wait()
+        os.unlink(sock)
+        os.rmdir(os.path.dirname(sock))
 
 # apply stops the idle brokers (pid, cmd and start checked by kill_tree) before the worktree goes; a broker it may not
 # stop keeps the card.
