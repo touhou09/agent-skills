@@ -125,14 +125,22 @@ def classify_screen(lines, st):
     return None
 
 
+def read_screen(handle, run=sh):
+    """Orca's read of the terminal (`tail`: its last SCREEN_LINES lines, `source`, `draft`), or None when unreadable."""
+    try:
+        return json.loads(run(["orca", "terminal", "read", "--terminal", handle, "--screen", "--limit",
+                               str(SCREEN_LINES), "--json"]))["result"]["terminal"]
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
 def processes_in(path, rows, cwd_of):
-    """(claude pids, busy shells a Claude session runs, other pids): every Bash call and background shell of a session
-    is its shell child; an Orca terminal's shell at its prompt counts as nothing, and so do a session's other children
-    (MCP servers). Anything else (a dev server, a person's command) is "other"."""
+    """(claude pids, busy shells a Claude session runs (reap.busy_shells), other pids): an Orca terminal's shell at its
+    prompt counts as nothing, and so do a session's other children (MCP servers). Anything else (a dev server, a
+    person's command) is "other"."""
     inside = [p for p, c in cwd_of.items() if reap.under(reap.real(c), path) and p in rows]
     claude = {p for p in inside if reap.is_claude(rows[p]["cmd"])}
-    busy = sorted(q for q, r in rows.items() if r["ppid"] in claude
-                  and os.path.basename((r["cmd"].split() or [""])[0]).lstrip("-") in reap.SHELLS)
+    busy = reap.busy_shells(claude, rows)
 
     def agents_child(p):
         seen = set()
@@ -211,11 +219,7 @@ def gather(w, m, run=None):
         silent = m["now"] - (t.get("lastOutputAt") or 0) / 1000
         screen = None
         if agent:
-            out = run(["orca", "terminal", "read", "--terminal", t["handle"], "--screen", "--limit", str(SCREEN_LINES), "--json"])
-            try:
-                screen = classify_screen(json.loads(out)["result"]["terminal"]["tail"], m["st"])
-            except (TypeError, ValueError, KeyError):
-                screen = None
+            screen = classify_screen((read_screen(t["handle"], run) or {}).get("tail") or [], m["st"])
         f["terminals"].append({"handle": t["handle"], "agent": agent, "silent": silent, "screen": screen})
     return f
 

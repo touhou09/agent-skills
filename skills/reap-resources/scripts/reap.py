@@ -23,8 +23,9 @@ Config: ~/.claude/agent-skills.json → "reap": {"hours": 6, "orphan_paths": [..
 "load_limit": <5-minute load; default the CPU count>, "load_cooldown_minutes": 60, "idle_minutes": 30, "evidence_roots": [...], "user_folders": [], "user_folder_days": 7,
 "user_folder_screenshot_days": 1, "program_days": 7, "state_days": 7, "log_max_kb": 512, "inbox_to": "run:<id>", "plan_repeat": 2,
 "preview_ports": [4500, 4599]}.
-Janitor kinds (card, orca-worker, tmpdir, gui-app, chrome-window, evidence, remote-branch, compose-stack;
-`--kinds janitor`): card is every Orca card, judged by cards.py; the rest cover only
+Janitor kinds (card, orca-worker, tmpdir, gui-app, chrome-window, evidence, remote-branch, compose-stack, janitor-session;
+`--kinds janitor`): card is every Orca card, judged by cards.py; janitor-session is the idle terminal a finished janitor
+round left, which the precheck closes itself; the rest cover only
 what the ledger lists or an Orca orchestration worker made. user-folder covers only top-level entries of explicitly configured reap.user_folders
 untouched for reap.user_folder_days (default 7; screenshots and screen recordings reap.user_folder_screenshot_days,
 default 1), and keeps them all while Finder empties the trash on its own, unless $AGENT_SKILLS_TRASH is set.
@@ -70,7 +71,7 @@ def run(cmd, cwd=None, check=True):
             raise RuntimeError(f"{cmd[0]}: not installed")
         return None
     if check and r.returncode != 0:
-        raise RuntimeError(f"{' '.join(cmd[:4])}: {r.stderr.strip()[:200]}")
+        raise RuntimeError(f"{' '.join(cmd[:4])}: {(r.stderr.strip() or ' '.join(r.stdout.split()))[:200]}")
     return r.stdout if r.returncode == 0 else None
 
 
@@ -180,6 +181,22 @@ def is_claude(cmd):
 
 SHELLS = ("zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu")
 TERMINAL_PARENTS = ("login", "tmux", "screen", "sshd", "sshd-session")
+
+
+# Claude Code keeps one git file watcher per session, wrapped in this exact shell line; it outlives every turn.
+GIT_WATCHER = re.compile(re.escape('/bin/sh -c exec 3<&0; "$@" & watcher=$!; (read -r _ <&3; kill 0) & stopper=$!; '
+                                   'wait $watcher; kill $stopper sh ') + r"(/\S*/)?git(?: --literal-pathspecs| -c (?:"
+                         + re.escape("core.alternateRefsCommand=f() { git --git-dir=\"$1\" for-each-ref --format='%(objectname)'; }; f")
+                         + r"|\S+))+ fsmonitor--daemon run")
+
+
+def busy_shells(claude, rows):
+    """Shells the Claude sessions in claude still run: every Bash call, background shell and Monitor is a shell child
+    of its session. Other children (MCP servers, caffeinate) and the git watcher live as long as the session and say
+    nothing. Anything but that exact watcher line counts: a wrong "idle" deletes work, a wrong "busy" only waits."""
+    return sorted(p for p, r in rows.items() if r["ppid"] in claude
+                  and os.path.basename((r["cmd"].split() or [""])[0]).lstrip("-") in SHELLS
+                  and not GIT_WATCHER.fullmatch(r["cmd"].strip()))
 
 
 def human_shell(pid, rows):
@@ -521,15 +538,15 @@ def trash_auto_empty():
 # Janitor kinds: every Orca card (card, judged by cards.py), and of the rest only what an agent created (the ledger, or
 # an Orca orchestration worker).
 JANITOR = ("card", "orca-worker", "tmpdir", "gui-app", "chrome-window", "evidence", "remote-branch",
-           "compose-stack")
+           "compose-stack", "janitor-session")
 # What the scheduled run covers: the janitor kinds, the user's download and desktop folders, closed programs, hook state,
 # local branches whose PR is finished, and worktrees whose directory is gone.
 SCHEDULED = JANITOR + ("user-folder", "program", "state-file", "branch", "worktree")
 # The card kinds before `card`, no longer scanned. A plan or --kinds naming them is refused rather than run as nothing.
 # reap.act's "orca-worktree" removal stays: cards.py and reap_hard.py call it.
 RETIRED_KINDS = ("orca-worktree", "done-card")
-# What `ledger add` accepts: the kinds whose scan reads the ledger. `card` reads Orca instead.
-LEDGER_KINDS = tuple(k for k in JANITOR if k != "card")
+# What `ledger add` accepts: the kinds whose scan reads the ledger. `card` and `janitor-session` read Orca instead.
+LEDGER_KINDS = tuple(k for k in JANITOR if k not in ("card", "janitor-session"))
 # Kinds that would find something new every round; the precheck looks at them once a day.
 DAILY = ("user-folder", "program", "state-file", "branch", "worktree")
 MEDIA = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm")
@@ -1176,7 +1193,109 @@ def janitor_scan(kinds, repo_list, entries, notes, pr_state=None, hours=6.0, now
         if reclaim is None:
             notes.append("orca-worker: worker-list 를 읽지 못함, 건너뜀")
         items += judge_orca_worker(reclaim or [])
+    if "janitor-session" in kinds:
+        items += janitor_sessions(notes)
     return items
+
+
+def janitor_envs(rows):
+    """pid -> environment of each Claude session a janitor round started that is in front in its terminal: behind a
+    stopped one the pane shows something else. One ps for all. ponytail: macOS ps, and values split at spaces; both only
+    leave a session open."""
+    pids = [str(p) for p, r in rows.items() if is_claude(r["cmd"]) and ROUND_MARK in r["cmd"]]
+    out = run(["ps", "-E", "-ww", "-o", "pid=,stat=,command=", "-p", ",".join(pids)], check=False) if pids else ""
+    lines = [l.split() for l in (out or "").splitlines()]
+    return {int(l[0]): dict(e.split("=", 1) for e in l[2:] if "=" in e) for l in lines if len(l) > 2 and "+" in l[1]}
+
+
+def janitor_session(pane, envs):
+    """(pid, Claude Code's own record of the session) of the janitor round in an Orca pane, or None: the one process of
+    janitor_envs whose environment names the pane. Another host's pane has none here. A background subagent has no
+    process, so its transcript's newest entry counts as the session's status time."""
+    pids = [p for p, e in envs.items() if e.get("ORCA_PANE_KEY") == pane]
+    if len(pids) != 1:
+        return None
+    # The round's own profile: the precheck's environment is the daemon's.
+    home = pathlib.Path(envs[pids[0]].get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+    try:
+        s = json.loads((home / "sessions" / f"{pids[0]}.json").read_text())
+        subagents = home / "projects" / re.sub(r"[^A-Za-z0-9]", "-", s["cwd"]) / s["sessionId"] / "subagents"
+        wrote = [last_entry_time(f) or 0 for f in session_files(subagents, subagents=False)]
+        return pids[0], {**s, "statusUpdatedAt": max([s["statusUpdatedAt"], *(w * 1000 for w in wrote)])}
+    except (OSError, ValueError, KeyError, TypeError, Unreadable):
+        return None
+
+
+def judge_janitor_sessions(runs, terminals, rows, now, idle_s, quiet_s, screen, session):
+    """Terminals that a janitor round opened, one item each; any other terminal gives no item at all. A target only
+    when the round completed, its session (session(pane): janitor_session) took no prompt since and has been idle for
+    idle_s, the terminal wrote nothing for quiet_s (an idle Claude redraws about every half hour, so older output says
+    nothing), no command runs, and the screen (screen(handle): cards.read_screen) is Claude at an empty prompt."""
+    pane = {}
+    for r in sorted(runs, key=lambda r: r.get("createdAt") or 0):  # the pane's latest round decides
+        if r.get("terminalPaneKey") and r.get("terminalPtyId"):
+            pane[r["terminalPaneKey"], r["terminalPtyId"]] = r
+
+    def keep(t, r, key):
+        ended = (r.get("outputSnapshot") or {}).get("capturedAt")
+        if r.get("status") != "completed" or not ended:
+            return "회차가 아직 끝나지 않음"
+        if not t.get("agentIdentity"):
+            return "에이전트 터미널이 아님"
+        pid, s = session(key) or (None, {})
+        if not (s.get("status") and s.get("promptedAt") and s.get("statusUpdatedAt")):
+            return "세션의 프로세스나 상태 기록을 찾지 못함"
+        if s["promptedAt"] > ended:
+            return "회차가 끝난 뒤 새 입력이 있음(사람이 이어 쓰는 세션)"
+        if s["status"] != "idle" or now - s["statusUpdatedAt"] / 1000 < idle_s \
+                or now - (t.get("lastOutputAt") or now * 1000) / 1000 < quiet_s:
+            return "아직 idle 이 아님"
+        # A background shell may have exec'd its program, so any child counts but those that came up with the session.
+        born = lstart_epoch(rows[pid]["start"]) if pid in rows else None
+        late = [p for p, r in rows.items() if r["ppid"] == pid and not GIT_WATCHER.fullmatch(r["cmd"].strip())
+                and (born is None or (at := lstart_epoch(r["start"])) is None or at - born > 60)]
+        if busy := busy_shells({pid}, rows) + late:
+            return f"세션이 pid {busy[0]} 를 돌리는 중"
+        view = screen(t["handle"]) or {}
+        if view.get("source") != "screen":
+            return "화면을 읽지 못함"
+        # "done": the session's own record above already says idle. classify lets a `Try "…"` hint pass; typed text can
+        # look the same.
+        tail = view.get("tail") or []
+        why = sync.classify(tail, t.get("title") or "", view.get("draft") or "", "done") or \
+            (sync.last_message(tail)[1] and "text at the prompt")
+        return why and f"빈 프롬프트가 아님({why[:80]})"
+
+    out = []
+    for t in terminals:
+        key = f"{t.get('tabId')}:{t.get('leafId')}"
+        if r := pane.get((key, t.get("ptyId"))):
+            why = keep(t, r, key)
+            out.append({"kind": "janitor-session", "key": f"janitor-session:{t['handle']}", "name": t["handle"],
+                        "target": not why, "why": f"janitor 회차 {r.get('runNumber')}: " + (why or "끝났고 그 뒤 입력 없음"),
+                        "how": [f"orca terminal close --terminal {t['handle']}"]})
+    return out
+
+
+def janitor_sessions(notes, only=None):
+    """Every terminal a janitor round left, or only the one named, so a check right before its close waits on no other."""
+    import cards
+    autos = orca_json("automations", "list")
+    # A job that reuses its session gets the same terminal next round. Without --limit Orca reads every page.
+    runs = [orca_json("automations", "runs", "--id", a["id"]) for a in (autos or {}).get("automations") or ()
+            if a.get("name") in (JANITOR_NAME, LOAD_NAME) and not a.get("reuseSession")]
+    terms = orca_json("terminal", "list", "--limit", "1000")
+    if autos is None or terms is None or None in runs:
+        notes.append("janitor-session: orca 의 automation·회차·터미널 목록을 읽지 못함, 건너뜀")
+        return []
+    if terms.get("truncated"):
+        notes.append("janitor-session: 터미널 목록이 잘려 일부 회차 세션을 보지 못함")
+    rows = processes()
+    envs = janitor_envs(rows)
+    return judge_janitor_sessions([r for res in runs for r in res.get("runs") or ()],
+                                  [t for t in terms.get("terminals") or () if only in (None, t["handle"])], rows, time.time(),
+                                  cards.settings(config())["idle_s"], cards.AGENT_BUSY_S, cards.read_screen,
+                                  lambda pane: janitor_session(pane, envs))
 
 
 USER_FOLDERS = ()  # Explicit reap.user_folders configuration opts into personal-folder cleanup.
@@ -1466,10 +1585,14 @@ def round_cmd(script, state_dir, ledger, *sub):
     return shlex.join(["python3", str(script), *sub, *flags])
 
 
+# How every round's prompt starts, in ASCII: ps escapes the rest of a Korean command line.
+ROUND_MARK = "reap-resources janitor"
+
+
 def schedule_prompt(script, state_dir, ledger=None, inbox=None):
     plan = state_dir / "janitor-plan.json"
     reap_line = round_cmd(script, state_dir, ledger, "reap", "--plan", str(plan))
-    prompt = (f"reap-resources janitor 회차다. 정리 계획 {plan} 의 대상을 `{reap_line}` 로 한 번 정리한다. "
+    prompt = (f"{ROUND_MARK} 회차다. 정리 계획 {plan} 의 대상을 `{reap_line}` 로 한 번 정리한다. "
               "reap 은 계획의 대상을 다시 확인한 뒤 닫거나 휴지통으로 옮기고, 바뀐 것은 건너뛴다. "
               "출력에 '에이전트가 처리'로 남은 chrome-window 는 브라우저 도구가 있고 그 창·탭의 URL 이 출력에 적힌 URL 과 같을 때만 닫는다. "
               "다르거나 브라우저 도구가 없으면 남긴다. "
@@ -1483,7 +1606,24 @@ def schedule_prompt(script, state_dir, ledger=None, inbox=None):
     return prompt
 
 
-def notify_unrun(inbox, command, send=run):
+def send_mail(argv, run=run, env=os.environ):
+    """Run an `orca orchestration send`; raises RuntimeError with Orca's reason when it did not go out. Orca takes mail
+    only from a terminal and a precheck has none, so it opens one of its own in the current workspace, sends as that
+    terminal, and closes it. It never sends unnamed first: Orca could take the owner's terminal there for the sender."""
+    if env.get("ORCA_TERMINAL_HANDLE") or env.get("ORCA_AGENT_SESSION_ID"):  # a terminal, or an Orca chat
+        return run(argv)
+    handle = json.loads(run(["orca", "terminal", "create", "--title", "agent-skills janitor notice", "--json"])
+                        )["result"]["terminal"]["handle"]
+    try:
+        return run([*argv, "--from", handle])
+    finally:
+        try:
+            run(["orca", "terminal", "close", "--terminal", handle, "--json"])
+        except RuntimeError as e:
+            print(f"메모: 알림용 터미널 {handle} 을 닫지 못함: {e}", file=sys.stderr)
+
+
+def notify_unrun(inbox, command, send=send_mail):
     """The precheck's own alarm for a plan that keeps not running: a line on stdout, and one Orca message when
     reap.inbox_to is set. True once the message went out."""
     def notify(count):
@@ -1492,15 +1632,17 @@ def notify_unrun(inbox, command, send=run):
         if not inbox:
             return False
         # status, not escalation: an escalation needs an active Dispatch, which an automation round has none of.
-        if send(["orca", "orchestration", "send", "--to", inbox, "--type", "status",
-                 "--subject", "reap-resources janitor: 계획이 실행되지 않음", "--body", line, "--json"], check=False) is None:
-            print(f"메모: {inbox} 로 보내지 못함", file=sys.stderr)
+        try:
+            send(["orca", "orchestration", "send", "--to", inbox, "--type", "status",
+                  "--subject", "reap-resources janitor: 계획이 실행되지 않음", "--body", line, "--json"])
+        except (RuntimeError, ValueError, KeyError) as e:
+            print(f"메모: {inbox} 로 보내지 못함: {e}", file=sys.stderr)
             return False
         return True
     return notify
 
 
-def notify_asks(items, state_dir, inbox, send=run, now=None):
+def notify_asks(items, state_dir, inbox, send=send_mail, now=None):
     """One Orca message to reap.inbox_to listing the cards judged 사람 결정, when that set is new: at most once a day,
     never for an empty set; a failed send leaves nothing recorded, so the next round tries again. True once sent."""
     asks = sorted((i["name"], i["why"][:120]) for i in items if i.get("kind") == "card" and i.get("verdict") == "사람 결정")
@@ -1524,9 +1666,11 @@ def notify_asks(items, state_dir, inbox, send=run, now=None):
     # Repository and card folder, so cards of the same name in two repositories read apart.
     body = "\n".join(f"- {'/'.join(n.split('/')[-2:])}: {w}" for n, w in asks[:20]) + \
         (f"\n- 외 {len(asks) - 20}개: 전체는 `reap.py scan --kinds card`" if len(asks) > 20 else "")
-    if send(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
-             f"reap-resources janitor: 사람이 정할 카드 {len(asks)}개", "--body", body, "--json"], check=False) is None:
-        print(f"메모: {inbox} 로 보내지 못함", file=sys.stderr)
+    try:
+        send(["orca", "orchestration", "send", "--to", inbox, "--type", "status", "--subject",
+              f"reap-resources janitor: 사람이 정할 카드 {len(asks)}개", "--body", body, "--json"])
+    except (RuntimeError, ValueError, KeyError) as e:
+        print(f"메모: {inbox} 로 보내지 못함: {e}", file=sys.stderr)
         return False
     state_dir.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps({"at": now or time.time(), "set": digest}))
@@ -1871,6 +2015,13 @@ def act(item, notes):
     if kind == "card":
         import cards
         return cards.act({**item, "path": item["name"]}, config())
+    if kind == "janitor-session":
+        # Judged again right before the close: the owner may have typed there since the scan.
+        again = next(iter(janitor_sessions(notes, item["name"])), None)
+        if not again or not again["target"]:
+            return f"건너뜀: {again['why'] if again else '터미널을 다시 찾지 못함'}"
+        run(["orca", "terminal", "close", "--terminal", item["name"], "--json"])
+        return "터미널 닫음"
     if kind == "compose-stack":
         # No -v: the stack's volumes are data, and stay.
         run(["docker", "compose", "-p", item["name"], "down"])
@@ -2054,6 +2205,15 @@ def main():
         if {"branch", "worktree", "card"} & kinds else []
     items, notes = scan(kinds, hours, cfg, repo_list, gone_only=cmd == "precheck")
     notes = pre_notes + notes
+    if cmd == "precheck":
+        # Closed here, not planned: a round woken only for the last round's session would leave its own behind, for ever.
+        for i in [i for i in items if i["kind"] == "janitor-session"]:
+            items.remove(i)
+            if i["target"]:
+                try:
+                    print(f"- {label(i)}: {act(i, notes)}")
+                except (RuntimeError, OSError) as e:
+                    print(f"메모: {label(i)} 을 닫지 못함: {e}", file=sys.stderr)
     msgs, totals = alerts(items, {**ALERT, **(cfg.get("alert") or {})})
     if trash_auto_empty():
         msgs.append("휴지통 자동 비움 켜짐(Finder: 30일 지난 항목 제거): 휴지통으로 옮긴 것은 30일 뒤 영구 삭제된다")
