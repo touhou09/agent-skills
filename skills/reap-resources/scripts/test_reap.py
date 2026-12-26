@@ -691,6 +691,12 @@ with tempfile.TemporaryDirectory() as t:
         for bad in (good[9:], good + rec("run the tests")[:-3], good + rec("x")[:-1], good + b"\x02", good + b"\x07\0\0\0\0"):
             log.write_bytes(bad)
             assert drafted() == kept, bad  # no header, a cut frame, an unknown frame
+        resize, clear = b"\x03\x04\0\0\0\x50\0\x18\0", b"\x04\0\0\0\0"
+        for frame in (resize, clear):  # only a suggestion drawn after it counts
+            log.write_bytes(good + frame)
+            assert drafted() == kept
+            log.write_bytes(good + frame + rec(GHOST))
+            assert drafted() == [("term_j", True)]
         log.write_bytes(good)
         assert drafted() == [("term_j", True)]
         for shown in ({"lastOutputAt": 1_001_060}, {"lastOutputAt": None}, {"ptyId": "other"}):  # typed since the listing

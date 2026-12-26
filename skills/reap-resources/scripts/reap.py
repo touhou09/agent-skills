@@ -1252,17 +1252,20 @@ SUGGESTION = re.compile(r"(?:❯[ \xa0]\x1b\[2m(?P<a>.*?)\x1b\[m|\x1b\[\d+;3H\x1
 
 
 def terminal_log(path):
-    """What the terminal printed, from Orca's log of it: a 9-byte header, then frames of type, length (u32 le) and
-    payload, type 2 the output. None for any other format and for a cut frame."""
+    """What the terminal printed since its last resize or clear, from Orca's log of it: a 9-byte header, then frames of
+    type, length (u32 le) and payload. None for any other format and for a cut frame."""
+    fixed = {1: 4, 3: 4, 4: 0}  # sequence number, resize, clear; type 2 is the output
     raw, at, out = path.read_bytes(), 9, []
     if raw[:5] != b"OCKL\x01":
         return None
     while at < len(raw):
         start, end = at + 5, at + 5 + int.from_bytes(raw[at + 1:at + 5], "little")
-        if raw[at] not in (1, 2) or end > len(raw) or start > len(raw):
+        if max(start, end) > len(raw) or (raw[at] != 2 and fixed.get(raw[at]) != end - start):
             return None
         if raw[at] == 2:
             out.append(raw[start:end])
+        elif raw[at] != 1:
+            out.clear()  # what was drawn before moved or went
         at = end
     return b"".join(out).decode(errors="replace")
 
@@ -1275,9 +1278,7 @@ def suggested(t, draft):
     in it is a False, which keeps the terminal."""
     if not draft:
         return False
-    # Read after the screen: output since the listing (a suggestion just accepted) may not be in the log yet.
-    now = (orca_json("terminal", "show", "--terminal", t["handle"]) or {}).get("terminal") or {}
-    if not t.get("lastOutputAt") or any(now.get(k) != t.get(k) for k in ("ptyId", "lastOutputAt")):
+    if not t.get("lastOutputAt"):
         return False
     name = urllib.parse.quote(t.get("ptyId") or "", safe="!~*'()")
     for root in filter(None, (os.environ.get("ORCA_USER_DATA_PATH"), *ORCA_DATA)):
@@ -1290,8 +1291,11 @@ def suggested(t, draft):
             continue
         last = text.rfind("\x1b[2m")
         m = last >= 0 and SUGGESTION.search(text, max(0, last - 12))
-        return bool(m) and ESCAPES.sub("", m["a"] or m["b"] or "") == ESCAPES.sub("", draft) and \
-            not ESCAPES.sub("", m["after"])
+        if not m or ESCAPES.sub("", m["a"] or m["b"] or "") != ESCAPES.sub("", draft) or ESCAPES.sub("", m["after"]):
+            return False
+        # Asked last: output since the listing (a suggestion just accepted) may not have been in the log yet.
+        now = (orca_json("terminal", "show", "--terminal", t["handle"]) or {}).get("terminal") or {}
+        return all(now.get(k) == t[k] for k in ("ptyId", "lastOutputAt"))
     return False
 
 
