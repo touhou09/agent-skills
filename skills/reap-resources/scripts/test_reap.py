@@ -559,6 +559,9 @@ assert seen[1] == [*SEND, "--from", "term_own"] and seen[2][seen[2].index("--ter
 seen, fake_run = fake_orca()
 reap.send_mail(SEND, fake_run, env={"ORCA_TERMINAL_HANDLE": "term_me"})
 assert seen == [SEND], seen
+seen, fake_run = fake_orca()
+reap.send_mail(SEND, fake_run, env={"ORCA_AGENT_SESSION_ID": "chat"})  # an Orca chat sends as itself
+assert seen == [SEND], seen
 seen, fake_run = fake_orca(send_ok=False)
 try:
     reap.send_mail(SEND, fake_run, env={})
@@ -626,7 +629,8 @@ def jterm(tab="tab1", leaf="leaf1", pty="pty1", last=1_001_050, agent="claude", 
     return {"handle": handle, "tabId": tab, "leafId": leaf, "ptyId": pty, "lastOutputAt": last, "agentIdentity": agent}
 
 
-J = {50: {"pid": 50, "ppid": 1, "cmd": "claude --settings x reap-resources janitor round"}}
+AT = "Sat Sep 26 00:%s 2026"
+J = {50: {"pid": 50, "ppid": 1, "cmd": "claude --settings x reap-resources janitor round", "start": AT % "00:00"}}
 JS = {"status": "idle", "promptedAt": 901_000, "statusUpdatedAt": 1_000_000}
 BOX = lambda text="": ["✻ Brewed for 24s", "─" * 40, f"❯ {text}".rstrip(), "─" * 40, "  ? for shortcuts"]
 SCREEN = {"tail": BOX(), "source": "screen"}
@@ -656,11 +660,20 @@ assert judge_j([jrun()], [jterm()], session=None) == kept
 # The screen: a question, unreadable, not a rendered screen, text typed at the prompt but not sent, no prompt at all, or
 # text waiting in Orca's composer, which no screen shows.
 for screen in ({**SCREEN, "tail": ["Enter to select", *BOX()]}, None, {**SCREEN, "source": "screen-unavailable"},
-               {**SCREEN, "tail": BOX("half a thought")}, {**SCREEN, "tail": ["$"]}, {**SCREEN, "tail": []}, {**SCREEN, "draft": "half a thought"}):
+               {**SCREEN, "tail": BOX("half a thought")}, {**SCREEN, "tail": BOX('Try "this"')}, {**SCREEN, "tail": ["$"]}, {**SCREEN, "tail": []}, {**SCREEN, "draft": "half a thought"}):
     assert judge_j([jrun()], [jterm()], screen=screen) == kept, screen
 # A command of this session keeps it; one of another janitor session does not.
-assert judge_j([jrun()], [jterm()], rows={**J, 51: {"pid": 51, "ppid": 50, "cmd": "/bin/zsh -c make"}}) == kept
-assert judge_j([jrun()], [jterm()], rows={**J, 60: {**J[50], "pid": 60}, 61: {"pid": 61, "ppid": 60, "cmd": "/bin/zsh -c make"}}) == [("term_j", True)]
+assert judge_j([jrun()], [jterm()], rows={**J, 51: {"pid": 51, "ppid": 50, "cmd": "/bin/zsh -c make", "start": AT % "00:05"}}) == kept
+# A background shell that exec'd its program is no shell any more; what started with the session is its MCP server.
+for start, want in ((AT % "09:00", False), (None, False), (AT % "00:05", True)):
+    assert judge_j([jrun()], [jterm()], rows={**J, 51: {"pid": 51, "ppid": 50, "cmd": "/usr/bin/node x.js", "start": start}}) == [("term_j", want)], start
+assert judge_j([jrun()], [jterm()], rows={**J, 60: {**J[50], "pid": 60}, 61: {"pid": 61, "ppid": 60, "cmd": "/bin/zsh -c make", "start": AT % "00:05"}}) == [("term_j", True)]
+# A stopped or background Claude is not what the pane shows: another one may be in front of it.
+reap_run, reap.run = reap.run, lambda argv, **kw: "50 TN   claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1\n"
+assert reap.janitor_envs(J) == {}
+reap.run = lambda argv, **kw: "50 SN+  claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1\n"
+assert reap.janitor_envs(J)[50]["ORCA_PANE_KEY"] == "tab1:leaf1"
+reap.run = reap_run
 # A later round in the same pane decides, whatever order the two jobs' runs come in.
 for pair in ([jrun(), jrun(status="dispatched", createdAt=950_000)], [jrun(status="dispatched", createdAt=950_000), jrun()]):
     assert judge_j(pair, [jterm()]) == kept, pair
@@ -693,7 +706,7 @@ sys.exit(1)
     ps = pathlib.Path(t, "bin", "ps")
     ps.parent.mkdir()
     ps.write_text(f"""#!/bin/sh
-case "$*" in *-E*) echo 'claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1 CLAUDE_CONFIG_DIR={t}/profile HOME=/x';;
+case "$*" in *-E*) echo '50 SN+ claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1 CLAUDE_CONFIG_DIR={t}/profile HOME=/x';;
 *) echo '50 1 501 Sat Sep 26 00:00:00 2026 02:00:00 100 0.0 claude reap-resources janitor';; esac
 """)
     profile = pathlib.Path(t, "profile")  # the round's own Claude profile, not the precheck's

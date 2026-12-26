@@ -1198,18 +1198,25 @@ def janitor_scan(kinds, repo_list, entries, notes, pr_state=None, hours=6.0, now
     return items
 
 
-def janitor_session(pane, rows):
-    """(pid, Claude Code's own record of the session) of the janitor round in an Orca pane, or None: the one local
-    process started with the round's prompt whose environment names the pane. Another host's pane has none here.
-    A background subagent has no process, so its transcript's newest entry counts as the session's status time."""
-    envs = {p: (run(["ps", "-E", "-ww", "-o", "command=", "-p", str(p)], check=False) or "").split()
-            for p, r in rows.items() if is_claude(r["cmd"]) and ROUND_MARK in r["cmd"]}
-    pids = [p for p, e in envs.items() if f"ORCA_PANE_KEY={pane}" in e]
+def janitor_envs(rows):
+    """pid -> environment of each Claude session a janitor round started that is in front in its terminal: behind a
+    stopped one the pane shows something else. One ps for all. ponytail: macOS ps, and values split at spaces; both only
+    leave a session open."""
+    pids = [str(p) for p, r in rows.items() if is_claude(r["cmd"]) and ROUND_MARK in r["cmd"]]
+    out = run(["ps", "-E", "-ww", "-o", "pid=,stat=,command=", "-p", ",".join(pids)], check=False) if pids else ""
+    lines = [l.split() for l in (out or "").splitlines()]
+    return {int(l[0]): dict(e.split("=", 1) for e in l[2:] if "=" in e) for l in lines if len(l) > 2 and "+" in l[1]}
+
+
+def janitor_session(pane, envs):
+    """(pid, Claude Code's own record of the session) of the janitor round in an Orca pane, or None: the one process of
+    janitor_envs whose environment names the pane. Another host's pane has none here. A background subagent has no
+    process, so its transcript's newest entry counts as the session's status time."""
+    pids = [p for p, e in envs.items() if e.get("ORCA_PANE_KEY") == pane]
     if len(pids) != 1:
         return None
     # The round's own profile: the precheck's environment is the daemon's.
-    env = dict(e.split("=", 1) for e in envs[pids[0]] if "=" in e)
-    home = pathlib.Path(env.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+    home = pathlib.Path(envs[pids[0]].get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
     try:
         s = json.loads((home / "sessions" / f"{pids[0]}.json").read_text())
         subagents = home / "projects" / re.sub(r"[^A-Za-z0-9]", "-", s["cwd"]) / s["sessionId"] / "subagents"
@@ -1243,13 +1250,20 @@ def judge_janitor_sessions(runs, terminals, rows, now, idle_s, quiet_s, screen, 
         if s["status"] != "idle" or now - s["statusUpdatedAt"] / 1000 < idle_s \
                 or now - (t.get("lastOutputAt") or now * 1000) / 1000 < quiet_s:
             return "아직 idle 이 아님"
-        if busy := busy_shells({pid}, rows):
+        # A background shell may have exec'd its program, so any child counts but those that came up with the session.
+        born = lstart_epoch(rows[pid]["start"]) if pid in rows else None
+        late = [p for p, r in rows.items() if r["ppid"] == pid and not GIT_WATCHER.fullmatch(r["cmd"].strip())
+                and (born is None or (at := lstart_epoch(r["start"])) is None or at - born > 60)]
+        if busy := busy_shells({pid}, rows) + late:
             return f"세션이 pid {busy[0]} 를 돌리는 중"
         view = screen(t["handle"]) or {}
         if view.get("source") != "screen":
             return "화면을 읽지 못함"
-        # "done": the session's own record above already says idle.
-        why = sync.classify(view.get("tail") or [], t.get("title") or "", view.get("draft") or "", "done")
+        # "done": the session's own record above already says idle. classify lets a `Try "…"` hint pass; typed text can
+        # look the same.
+        tail = view.get("tail") or []
+        why = sync.classify(tail, t.get("title") or "", view.get("draft") or "", "done") or \
+            (sync.last_message(tail)[1] and "text at the prompt")
         return why and f"빈 프롬프트가 아님({why[:80]})"
 
     out = []
@@ -1270,15 +1284,18 @@ def janitor_sessions(notes, only=None):
     # A job that reuses its session gets the same terminal next round. Without --limit Orca reads every page.
     runs = [orca_json("automations", "runs", "--id", a["id"]) for a in (autos or {}).get("automations") or ()
             if a.get("name") in (JANITOR_NAME, LOAD_NAME) and not a.get("reuseSession")]
-    terms = orca_json("terminal", "list")
+    terms = orca_json("terminal", "list", "--limit", "1000")
     if autos is None or terms is None or None in runs:
         notes.append("janitor-session: orca 의 automation·회차·터미널 목록을 읽지 못함, 건너뜀")
         return []
+    if terms.get("truncated"):
+        notes.append("janitor-session: 터미널 목록이 잘려 일부 회차 세션을 보지 못함")
     rows = processes()
+    envs = janitor_envs(rows)
     return judge_janitor_sessions([r for res in runs for r in res.get("runs") or ()],
                                   [t for t in terms.get("terminals") or () if only in (None, t["handle"])], rows, time.time(),
                                   cards.settings(config())["idle_s"], cards.AGENT_BUSY_S, cards.read_screen,
-                                  lambda pane: janitor_session(pane, rows))
+                                  lambda pane: janitor_session(pane, envs))
 
 
 USER_FOLDERS = ()  # Explicit reap.user_folders configuration opts into personal-folder cleanup.
@@ -1593,7 +1610,7 @@ def send_mail(argv, run=run, env=os.environ):
     """Run an `orca orchestration send`; raises RuntimeError with Orca's reason when it did not go out. Orca takes mail
     only from a terminal and a precheck has none, so it opens one of its own in the current workspace, sends as that
     terminal, and closes it. It never sends unnamed first: Orca could take the owner's terminal there for the sender."""
-    if env.get("ORCA_TERMINAL_HANDLE"):
+    if env.get("ORCA_TERMINAL_HANDLE") or env.get("ORCA_AGENT_SESSION_ID"):  # a terminal, or an Orca chat
         return run(argv)
     handle = json.loads(run(["orca", "terminal", "create", "--title", "agent-skills janitor notice", "--json"])
                         )["result"]["terminal"]["handle"]
