@@ -12,7 +12,7 @@ worktree create`, an orchestration worker. The first row that matches decides.
 | 2 | git status, the terminal list or a transcript could not be read | 남김 |
 | 3 | An agent turn is running: a Claude session in the card runs a shell (a Bash call, a background shell, a Monitor; not the `git fsmonitor--daemon` watcher Claude Code itself keeps for the whole session), or its agent terminal wrote output in the last 5 minutes | 남김 |
 | 4 | The agent's screen waits on a person (a question or permission dialog) | 사람 결정 |
-| 5 | Any other process has its cwd in the card (a dev server, a command a person started) | 남김 |
+| 5 | Any other process has its cwd in the card (a dev server, a command a person started, a Codex plugin broker with a client connected). An idle broker and its whole tree do not count | 남김 |
 | 6 | A shell terminal wrote output within `reap.idle_minutes` (default 30) | 남김 |
 | 7 | The branch's PR could not be read (`gh`'s own error is in the reason) | 남김 |
 | 8 | Open PR, every agent idle | 터미널만 닫기: the listed terminals go, the worktree stays |
@@ -28,7 +28,7 @@ transcript), or its screen says it is done. A Claude process in the card with no
 `claude -p`, a session another tool started) is an agent too: idle only by its transcript, never when it has none.
 
 삭제 closes each listed terminal (`orca terminal close --terminal <handle>`, never `--all`), judges the card again
-once they have exited, moves its ignored files to the trash and runs `orca worktree rm --worktree path:<p>
+once they have exited, stops each idle Codex broker in it, moves its ignored files to the trash and runs `orca worktree rm --worktree path:<p>
 --run-hooks`. `apply` and the janitor's `reap` act only when the verdict and HEAD are still the plan's.
 
 Untracked tool caches are directories in `reap.TOOL_CACHES`: `.serena/cache`, `.pytest_cache`, `__pycache__`,
@@ -39,6 +39,14 @@ remote has no PR to read and is checked against its local default branch: exactl
 card's own branch, else the card stays. One whose remote is not GitHub keeps rule 7.
 
 ## Traps the rule covers
+
+- **A Codex review's broker.** The Codex plugin starts `app-server-broker.mjs serve --endpoint unix:<sock> --cwd
+  <card>` detached for a review. The broker outlives the review and the session, with `codex app-server` and its MCP
+  servers under it, all with the card as cwd. A review, in the foreground or as a background job, keeps a connection
+  to the socket for its whole turn. So a broker is idle when `lsof -a -p <pid> -U -Fn` shows its socket path once
+  (the listener) and no more. Unreadable counts as busy. 삭제 stops an idle broker as one tree (`kill_tree`: pid,
+  command and start time checked, the tree taken first, SIGTERM, then SIGKILL for what is left). SIGTERM runs the
+  broker's own shutdown. A child that outlives the broker goes too.
 
 - **A stale `origin/HEAD`.** A failed `git fetch` (an SSO re-authorization, a network error) leaves the local
   default branch behind, so "HEAD is on main" reads false. A local no is asked of GitHub again:
