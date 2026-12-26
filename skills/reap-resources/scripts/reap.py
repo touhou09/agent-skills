@@ -1200,15 +1200,22 @@ def janitor_scan(kinds, repo_list, entries, notes, pr_state=None, hours=6.0, now
 
 def janitor_session(pane, rows):
     """(pid, Claude Code's own record of the session) of the janitor round in an Orca pane, or None: the one local
-    process started with the round's prompt whose environment names the pane. Another host's pane has none here."""
-    pids = [p for p, r in rows.items() if is_claude(r["cmd"]) and ROUND_MARK in r["cmd"]
-            and f"ORCA_PANE_KEY={pane}" in (run(["ps", "-E", "-ww", "-o", "command=", "-p", str(p)], check=False) or "").split()]
+    process started with the round's prompt whose environment names the pane. Another host's pane has none here.
+    A background subagent has no process, so its transcript's newest entry counts as the session's status time."""
+    envs = {p: (run(["ps", "-E", "-ww", "-o", "command=", "-p", str(p)], check=False) or "").split()
+            for p, r in rows.items() if is_claude(r["cmd"]) and ROUND_MARK in r["cmd"]}
+    pids = [p for p, e in envs.items() if f"ORCA_PANE_KEY={pane}" in e]
     if len(pids) != 1:
         return None
-    home = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR", "~/.claude")).expanduser()
+    # The round's own profile: the precheck's environment is the daemon's.
+    env = dict(e.split("=", 1) for e in envs[pids[0]] if "=" in e)
+    home = pathlib.Path(env.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
     try:
-        return pids[0], json.loads((home / "sessions" / f"{pids[0]}.json").read_text())
-    except (OSError, ValueError):
+        s = json.loads((home / "sessions" / f"{pids[0]}.json").read_text())
+        subagents = home / "projects" / re.sub(r"[^A-Za-z0-9]", "-", s["cwd"]) / s["sessionId"] / "subagents"
+        wrote = [last_entry_time(f) or 0 for f in session_files(subagents, subagents=False)]
+        return pids[0], {**s, "statusUpdatedAt": max([s["statusUpdatedAt"], *(w * 1000 for w in wrote)])}
+    except (OSError, ValueError, KeyError, TypeError, Unreadable):
         return None
 
 
@@ -1216,13 +1223,11 @@ def judge_janitor_sessions(runs, terminals, rows, now, idle_s, quiet_s, screen, 
     """Terminals that a janitor round opened, one item each; any other terminal gives no item at all. A target only
     when the round completed, its session (session(pane): janitor_session) took no prompt since and has been idle for
     idle_s, the terminal wrote nothing for quiet_s (an idle Claude redraws about every half hour, so older output says
-    nothing), no command runs, and the screen (screen(handle): cards.read_screen) shows no question or unsent text."""
-    import cards
+    nothing), no command runs, and the screen (screen(handle): cards.read_screen) is Claude at an empty prompt."""
     pane = {}
     for r in sorted(runs, key=lambda r: r.get("createdAt") or 0):  # the pane's latest round decides
         if r.get("terminalPaneKey") and r.get("terminalPtyId"):
             pane[r["terminalPaneKey"], r["terminalPtyId"]] = r
-    st = cards.settings(config())
 
     def keep(t, r, key):
         ended = (r.get("outputSnapshot") or {}).get("capturedAt")
@@ -1241,11 +1246,11 @@ def judge_janitor_sessions(runs, terminals, rows, now, idle_s, quiet_s, screen, 
         if busy := busy_shells({pid}, rows):
             return f"세션이 pid {busy[0]} 를 돌리는 중"
         view = screen(t["handle"]) or {}
-        if view.get("source") != "screen" or not view.get("tail"):
+        if view.get("source") != "screen":
             return "화면을 읽지 못함"
-        if view.get("draft"):
-            return "입력창에 보내지 않은 글이 있음"
-        return "화면에 질문이 있음" if cards.classify_screen(view["tail"], st) == "question" else None
+        # "done": the session's own record above already says idle.
+        why = sync.classify(view.get("tail") or [], t.get("title") or "", view.get("draft") or "", "done")
+        return why and f"빈 프롬프트가 아님({why[:80]})"
 
     out = []
     for t in terminals:
@@ -1262,9 +1267,9 @@ def janitor_sessions(notes, only=None):
     """Every terminal a janitor round left, or only the one named, so a check right before its close waits on no other."""
     import cards
     autos = orca_json("automations", "list")
-    # ponytail: the newest 100 runs of each job, two days of the half-hourly one; page if a round is ever missed.
-    runs = [orca_json("automations", "runs", "--id", a["id"], "--limit", "100") for a in (autos or {}).get("automations") or ()
-            if a.get("name") in (JANITOR_NAME, LOAD_NAME)]
+    # A job that reuses its session gets the same terminal next round. Without --limit Orca reads every page.
+    runs = [orca_json("automations", "runs", "--id", a["id"]) for a in (autos or {}).get("automations") or ()
+            if a.get("name") in (JANITOR_NAME, LOAD_NAME) and not a.get("reuseSession")]
     terms = orca_json("terminal", "list")
     if autos is None or terms is None or None in runs:
         notes.append("janitor-session: orca 의 automation·회차·터미널 목록을 읽지 못함, 건너뜀")

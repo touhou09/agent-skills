@@ -628,7 +628,8 @@ def jterm(tab="tab1", leaf="leaf1", pty="pty1", last=1_001_050, agent="claude", 
 
 J = {50: {"pid": 50, "ppid": 1, "cmd": "claude --settings x reap-resources janitor round"}}
 JS = {"status": "idle", "promptedAt": 901_000, "statusUpdatedAt": 1_000_000}
-SCREEN = {"tail": ["❯"], "source": "screen"}
+BOX = lambda text="": ["✻ Brewed for 24s", "─" * 40, f"❯ {text}".rstrip(), "─" * 40, "  ? for shortcuts"]
+SCREEN = {"tail": BOX(), "source": "screen"}
 judge_j = lambda runs, terms, rows=J, now=1000 + 7200, screen=SCREEN, session=(50, JS): \
     [(i["name"], i["target"]) for i in reap.judge_janitor_sessions(runs, terms, rows, now, 1800, 300,
                                                                    lambda h: screen, lambda pane: session)]
@@ -652,9 +653,10 @@ for change in ({"promptedAt": 1_002_000}, {"status": "busy"}, {"statusUpdatedAt"
                {"promptedAt": None}, {"statusUpdatedAt": None}, {"status": None}):
     assert judge_j([jrun()], [jterm()], session=(50, {**JS, **change})) == kept, change
 assert judge_j([jrun()], [jterm()], session=None) == kept
-# The screen: a question, unreadable, not a rendered screen, or text waiting in Orca's composer, which no screen shows.
-for screen in ({**SCREEN, "tail": ["Enter to select"]}, None, {**SCREEN, "source": "screen-unavailable"},
-               {**SCREEN, "tail": []}, {**SCREEN, "draft": "half a thought"}):
+# The screen: a question, unreadable, not a rendered screen, text typed at the prompt but not sent, no prompt at all, or
+# text waiting in Orca's composer, which no screen shows.
+for screen in ({**SCREEN, "tail": ["Enter to select", *BOX()]}, None, {**SCREEN, "source": "screen-unavailable"},
+               {**SCREEN, "tail": BOX("half a thought")}, {**SCREEN, "tail": ["$"]}, {**SCREEN, "tail": []}, {**SCREEN, "draft": "half a thought"}):
     assert judge_j([jrun()], [jterm()], screen=screen) == kept, screen
 # A command of this session keeps it; one of another janitor session does not.
 assert judge_j([jrun()], [jterm()], rows={**J, 51: {"pid": 51, "ppid": 50, "cmd": "/bin/zsh -c make"}}) == kept
@@ -670,10 +672,13 @@ with tempfile.TemporaryDirectory() as t:
     cli = home / ".orca" / "cli" / "bin" / "orca"
     cli.parent.mkdir(parents=True)
     ended = int(time.time() * 1000) - 7200_000
-    answers = {"automations list": {"automations": [{"id": "J1", "name": reap.JANITOR_NAME}, {"id": "X1", "name": "someone's job"}]},
+    answers = {"automations list": {"automations": [{"id": "J1", "name": reap.JANITOR_NAME}, {"id": "X1", "name": "someone's job"},
+                                                      {"id": "R1", "name": reap.LOAD_NAME, "reuseSession": True}]},
                "automations runs --id J1": {"runs": [jrun(captured=ended)]},
                "automations runs --id X1": {"runs": [jrun(captured=ended, pane="tab2:leaf2", pty="pty2")]},
-               "terminal list": {"terminals": [jterm(last=ended + 1000), jterm("tab2", "leaf2", "pty2", ended + 1000, handle="term_x")]},
+               # Orca gives this job's next round the same terminal.
+               "automations runs --id R1": {"runs": [jrun(captured=ended, pane="tab3:leaf3", pty="pty3")]},
+               "terminal list": {"terminals": [jterm(last=ended + 1000), jterm("tab3", "leaf3", "pty3", ended + 1000, handle="term_r"), jterm("tab2", "leaf2", "pty2", ended + 1000, handle="term_x")]},
                "terminal read": {"terminal": SCREEN}, "terminal close": {}}
     cli.write_text(f"""#!{sys.executable}
 import json, sys
@@ -687,19 +692,29 @@ sys.exit(1)
     cli.chmod(0o755)
     ps = pathlib.Path(t, "bin", "ps")
     ps.parent.mkdir()
-    ps.write_text("""#!/bin/sh
-case "$*" in *-E*) echo 'claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1 HOME=/x';;
+    ps.write_text(f"""#!/bin/sh
+case "$*" in *-E*) echo 'claude reap-resources janitor ORCA_PANE_KEY=tab1:leaf1 CLAUDE_CONFIG_DIR={t}/profile HOME=/x';;
 *) echo '50 1 501 Sat Sep 26 00:00:00 2026 02:00:00 100 0.0 claude reap-resources janitor';; esac
 """)
-    (home / ".claude" / "sessions").mkdir(parents=True)
-    (home / ".claude" / "sessions" / "50.json").write_text(json.dumps({**JS, "promptedAt": ended - 9000, "statusUpdatedAt": ended}))
+    profile = pathlib.Path(t, "profile")  # the round's own Claude profile, not the precheck's
+    (profile / "sessions").mkdir(parents=True)
+    (profile / "sessions" / "50.json").write_text(json.dumps(
+        {**JS, "promptedAt": ended - 9000, "statusUpdatedAt": ended, "sessionId": "s1", "cwd": "/ws/app"}))
+    subagent = profile / "projects" / "-ws-app" / "s1" / "subagents" / "agent-a.jsonl"
+    subagent.parent.mkdir(parents=True)
+    entry = lambda at: subagent.write_text(json.dumps({"type": "assistant", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}) + "\n")
+    entry(ended / 1000)
     ps.chmod(0o755)
     env = {"PATH": f"{ps.parent}:{cli.parent}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(home)}
     cmd = lambda *a: subprocess.run([sys.executable, str(pathlib.Path(reap.__file__)), *a, "--kinds", "janitor-session",
                                      "--state", str(pathlib.Path(t, "state"))], capture_output=True, text=True, env=env, cwd=t)
     out = cmd("scan")
-    assert out.returncode == 0 and "term_j" in out.stdout and "term_x" not in out.stdout, (out.stdout, out.stderr)
+    assert out.returncode == 0 and "term_j" in out.stdout and "term_x" not in out.stdout and "term_r" not in out.stdout, (out.stdout, out.stderr)
     assert "terminal close" not in log.read_text(), log.read_text()
+    entry(time.time() - 60)  # a background subagent still at work, with no process and no output of its own
+    out = cmd("precheck")
+    assert "terminal close" not in log.read_text(), (out.stdout, out.stderr)
+    entry(ended / 1000)
     out = cmd("precheck")
     assert out.returncode == 1 and "term_j" in out.stdout, (out.stdout, out.stderr)
     closes = [l for l in log.read_text().splitlines() if l.startswith("terminal close")]
