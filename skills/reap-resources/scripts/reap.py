@@ -42,7 +42,7 @@ sends reap.inbox_to the 사람 결정 cards when that set changes, at most once 
 first exits 1 unless the 5-minute load is at reap.load_limit, the periodic janitor is on, and no precheck ran
 within reap.load_cooldown_minutes (default 60). schedule prints the `orca automations create` command (--load: the load job); only --write runs it.
 """
-import contextlib, datetime as dt, functools, hashlib, json, os, pathlib, re, shlex, shutil, signal, stat, subprocess, sys, time, unicodedata
+import contextlib, datetime as dt, functools, hashlib, json, os, pathlib, re, shlex, shutil, signal, stat, subprocess, sys, time, unicodedata, urllib.parse
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[3] / "scripts"))
 import sync  # noqa: E402
@@ -1243,11 +1243,74 @@ def janitor_session(pane, envs):
         return None
 
 
+ORCA_DATA = ("~/.orca", "~/Library/Application Support/orca")
+ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\s")
+# The two ways Claude Code draws a suggestion: right behind the prompt sign, or at column 3 of a line where it then shows
+# the cursor. Dim text anywhere else (a status line) is no suggestion.
+ALT_SCREEN = re.compile(r"\x1b\[\?(?:1049|1047|47)[hl]")
+SUGGESTION = re.compile(r"(?:❯[ \xa0]\x1b\[2m(?P<a>.*?)\x1b\[m|\x1b\[\d+;3H\x1b\[2m(?P<b>.*?)\x1b\[m(?=\x1b\[3G\x1b\[\?25h))"
+                        r"(?P<after>.*)", re.S)
+
+
+def terminal_log(path):
+    """What the terminal printed since its last resize or clear, from Orca's log of it: a 9-byte header, then frames of
+    type, length (u32 le) and payload. None for any other format, a cut frame and a missing batch."""
+    fixed = {1: 4, 3: 4, 4: 0}  # sequence number, resize, clear; type 2 is the output
+    raw, at, out, batch = path.read_bytes(), 9, [], None
+    if raw[:5] != b"OCKL\x01":
+        return None
+    while at < len(raw):
+        start, end = at + 5, at + 5 + int.from_bytes(raw[at + 1:at + 5], "little")
+        if max(start, end) > len(raw) or (raw[at] != 2 and fixed.get(raw[at]) != end - start):
+            return None
+        if raw[at] == 2:
+            out.append(raw[start:end])
+        elif raw[at] == 1:
+            last, batch = batch, int.from_bytes(raw[start:end], "little")
+            if last is not None and batch != last + 1:
+                return None
+        else:
+            out.clear()  # what was drawn before moved or went
+        at = end
+    return b"".join(out).decode(errors="replace")
+
+
+def suggested(t, draft):
+    """True when `draft` is the next-prompt suggestion Claude Code drew itself and nobody typed since. Orca's `draft` is the
+    text on the prompt line, which it cuts from `tail`: a dim suggestion and typed text both read as a draft over an empty
+    line. Only its raw log of the terminal has the dim attribute: the last dim text there is the draft, on the prompt line,
+    and no character was drawn after it (typing or accepting it draws some). The log is Orca's private format; anything else
+    in it is a False, which keeps the terminal."""
+    if not draft:
+        return False
+    if not t.get("lastOutputAt"):
+        return False
+    name = urllib.parse.quote(t.get("ptyId") or "", safe="!~*'()")
+    for root in filter(None, (os.environ.get("ORCA_USER_DATA_PATH"), *ORCA_DATA)):
+        log = pathlib.Path(root).expanduser() / "terminal-history" / name / "output.log"
+        try:
+            if log.stat().st_mtime * 1000 < t["lastOutputAt"]:  # Orca writes it seconds after the output
+                continue
+            text = terminal_log(log) or ""
+        except OSError:
+            continue
+        last = text.rfind("\x1b[2m")
+        m = last >= 0 and SUGGESTION.search(text, max(0, last - 12))
+        if not m or ESCAPES.sub("", m["a"] or m["b"] or "") != ESCAPES.sub("", draft) or ESCAPES.sub("", m["after"]) or \
+                ALT_SCREEN.search(m["after"]):  # the other screen buffer has its own prompt line
+            return False
+        # Asked last: output since the listing (a suggestion just accepted) may not have been in the log yet.
+        now = (orca_json("terminal", "show", "--terminal", t["handle"]) or {}).get("terminal") or {}
+        return all(now.get(k) == t[k] for k in ("ptyId", "lastOutputAt"))
+    return False
+
+
 def judge_janitor_sessions(runs, terminals, rows, now, idle_s, quiet_s, screen, session):
     """Terminals that a janitor round opened, one item each; any other terminal gives no item at all. A target only
     when the round completed, its session (session(pane): janitor_session) took no prompt since and has been idle for
     idle_s, the terminal wrote nothing for quiet_s (an idle Claude redraws about every half hour, so older output says
-    nothing), no command runs, and the screen (screen(handle): cards.read_screen) is Claude at an empty prompt."""
+    nothing), no command runs, and the screen (screen(handle): cards.read_screen) is Claude at an empty prompt or
+    at its own untouched suggestion (suggested)."""
     pane = {}
     for r in sorted(runs, key=lambda r: r.get("createdAt") or 0):  # the pane's latest round decides
         if r.get("terminalPaneKey") and r.get("terminalPtyId"):
@@ -1278,8 +1341,8 @@ def judge_janitor_sessions(runs, terminals, rows, now, idle_s, quiet_s, screen, 
             return "화면을 읽지 못함"
         # "done": the session's own record above already says idle. classify lets a `Try "…"` hint pass; typed text can
         # look the same.
-        tail = view.get("tail") or []
-        why = sync.classify(tail, t.get("title") or "", view.get("draft") or "", "done") or \
+        tail, draft = view.get("tail") or [], view.get("draft") or ""
+        why = sync.classify(tail, t.get("title") or "", "" if suggested(t, draft) else draft, "done") or \
             (sync.last_message(tail)[1] and "text at the prompt")
         return why and f"빈 프롬프트가 아님({why[:80]})"
 
