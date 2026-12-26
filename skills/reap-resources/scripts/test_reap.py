@@ -665,31 +665,43 @@ for screen in ({**SCREEN, "tail": ["Enter to select", *BOX()]}, None, {**SCREEN,
 # Orca moves whatever is on the prompt line into `draft`, Claude Code's dim suggestion like typed text, and shows the line
 # empty for both. Only Orca's raw log of the terminal tells them apart; anything but an untouched suggestion keeps it.
 GHOST, TURN = "\x1b[37;3H\x1b[2mrun the tests\x1b[m\x1b[3G\x1b[?25h", "\x1b[2mhint\x1b[m done\r\n\u276f\xa0"
+HEAD = b"OCKL\x01\0\0\0\0"
 rec = lambda text: b"\x01\x04\0\0\0A\0\0\0\x02" + len(text.encode()).to_bytes(4, "little") + text.encode()
+shown = {}  # what `orca terminal show` says after the screen was read
 with tempfile.TemporaryDirectory() as t:
     log = pathlib.Path(t, "terminal-history", "w%3A%3A%2Fa%20b%40%401", "output.log")
     log.parent.mkdir(parents=True)
     saved, os.environ["ORCA_USER_DATA_PATH"] = os.environ.get("ORCA_USER_DATA_PATH"), t
     drafted = lambda draft="run the tests", tail=BOX(), last=1_001_050: judge_j(
         [jrun(pty="w::/a b@@1")], [jterm(pty="w::/a b@@1", last=last)], screen={"tail": tail, "source": "screen", "draft": draft})
+    orca_json, reap.orca_json = reap.orca_json, lambda *a: {"terminal": {"ptyId": "w::/a b@@1", "lastOutputAt": 1_001_050, **shown}}
     try:
         assert drafted() == kept, "no log"
         for want, *parts in (
-                (True, TURN, GHOST), (True, TURN + GHOST), (True, TURN, GHOST, "\x1b[40;48H\x1b[K\x1b]0;title\x07"),
+                (True, TURN, GHOST), (True, TURN + GHOST), (True, TURN + "\x1b[2mrun the tests\x1b[m"), (True, TURN, GHOST, "\x1b[40;48H\x1b[K\x1b]0;title\x07"),
                 (True, TURN, "\x1b[2mrun\x1b[8Gthe\r\n  tests\x1b[m"),  # wrapped, a gap drawn by a cursor move
                 (True, TURN, GHOST, "x", "\x1b[K", GHOST),  # typed, deleted, suggested again
                 (False, TURN, "run the tests"), (False, TURN, GHOST, "run the tests"),  # typed; accepted or typed over
                 (False, TURN, GHOST, "r"), (False, TURN, "r\x1b[2mun the tests\x1b[m"),  # its first letter typed
+                (False, TURN, "run the tests", "\x1b[40;3H\x1b[2mrun the tests\x1b[m\x1b[37;16H\x1b[?25h"),  # a status line
                 (False, TURN, "\x1b[2mrun the tests"), (False,)):
-            log.write_bytes(b"OCKL\x01\0\0\0\0" + b"".join(map(rec, parts)))
+            log.write_bytes(HEAD + b"".join(map(rec, parts)))
             assert drafted() == [("term_j", want)], parts
-        log.write_bytes(rec(TURN + GHOST))
+        good = HEAD + rec(TURN + GHOST)
+        for bad in (good[9:], good + rec("run the tests")[:-3], good + rec("x")[:-1], good + b"\x02", good + b"\x07\0\0\0\0"):
+            log.write_bytes(bad)
+            assert drafted() == kept, bad  # no header, a cut frame, an unknown frame
+        log.write_bytes(good)
         assert drafted() == [("term_j", True)]
+        for shown in ({"lastOutputAt": 1_001_060}, {"lastOutputAt": None}, {"ptyId": "other"}):  # typed since the listing
+            assert drafted() == kept
+        shown = {}
         assert drafted("half a thought") == kept  # not the text the log shows
         assert drafted(tail=["Enter to select", *BOX()]) == drafted(tail=["$"]) == kept  # every other check still holds
         os.utime(log, (1001, 1001))  # the log lags the terminal: what was typed since is not in it
         assert drafted() == kept
     finally:
+        reap.orca_json = orca_json
         os.environ.pop("ORCA_USER_DATA_PATH")
         if saved is not None:
             os.environ["ORCA_USER_DATA_PATH"] = saved

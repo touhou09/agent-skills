@@ -1244,29 +1244,54 @@ def janitor_session(pane, envs):
 
 
 ORCA_DATA = ("~/.orca", "~/Library/Application Support/orca")
-LOG_FRAME = re.compile(rb"\x01\x04\0\0\0.{4}\x02.{4}", re.S)
 ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\s")
+# The two ways Claude Code draws a suggestion: right behind the prompt sign, or at column 3 of a line where it then shows
+# the cursor. Dim text anywhere else (a status line) is no suggestion.
+SUGGESTION = re.compile(r"(?:❯[ \xa0]\x1b\[2m(?P<a>.*?)\x1b\[m|\x1b\[\d+;3H\x1b\[2m(?P<b>.*?)\x1b\[m(?=\x1b\[3G\x1b\[\?25h))"
+                        r"(?P<after>.*)", re.S)
+
+
+def terminal_log(path):
+    """What the terminal printed, from Orca's log of it: a 9-byte header, then frames of type, length (u32 le) and
+    payload, type 2 the output. None for any other format and for a cut frame."""
+    raw, at, out = path.read_bytes(), 9, []
+    if raw[:5] != b"OCKL\x01":
+        return None
+    while at < len(raw):
+        start, end = at + 5, at + 5 + int.from_bytes(raw[at + 1:at + 5], "little")
+        if raw[at] not in (1, 2) or end > len(raw) or start > len(raw):
+            return None
+        if raw[at] == 2:
+            out.append(raw[start:end])
+        at = end
+    return b"".join(out).decode(errors="replace")
 
 
 def suggested(t, draft):
     """True when `draft` is the next-prompt suggestion Claude Code drew itself and nobody typed since. Orca's `draft` is the
     text on the prompt line, which it cuts from `tail`: a dim suggestion and typed text both read as a draft over an empty
-    line. Only its raw log of the terminal has the dim attribute: the last dim text there is the draft, and no character was
-    drawn after it (typing or accepting it draws some). The log is Orca's private format; anything else in it is a False,
-    which keeps the terminal."""
+    line. Only its raw log of the terminal has the dim attribute: the last dim text there is the draft, on the prompt line,
+    and no character was drawn after it (typing or accepting it draws some). The log is Orca's private format; anything else
+    in it is a False, which keeps the terminal."""
+    if not draft:
+        return False
+    # Read after the screen: output since the listing (a suggestion just accepted) may not be in the log yet.
+    now = (orca_json("terminal", "show", "--terminal", t["handle"]) or {}).get("terminal") or {}
+    if not t.get("lastOutputAt") or any(now.get(k) != t.get(k) for k in ("ptyId", "lastOutputAt")):
+        return False
     name = urllib.parse.quote(t.get("ptyId") or "", safe="!~*'()")
     for root in filter(None, (os.environ.get("ORCA_USER_DATA_PATH"), *ORCA_DATA)):
         log = pathlib.Path(root).expanduser() / "terminal-history" / name / "output.log"
         try:
             if log.stat().st_mtime * 1000 < t["lastOutputAt"]:  # Orca writes it seconds after the output
                 continue
-            raw = LOG_FRAME.sub(b"", log.read_bytes()).decode(errors="replace")
+            text = terminal_log(log) or ""
         except OSError:
             continue
-        _, dim, rest = raw.rpartition("\x1b[2m")
-        ghost, end, after = rest.partition("\x1b[m")
-        ghost, after, draft = (ESCAPES.sub("", x) for x in (ghost, after, draft))
-        return bool(dim and end and draft) and ghost == draft and not after
+        last = text.rfind("\x1b[2m")
+        m = last >= 0 and SUGGESTION.search(text, max(0, last - 12))
+        return bool(m) and ESCAPES.sub("", m["a"] or m["b"] or "") == ESCAPES.sub("", draft) and \
+            not ESCAPES.sub("", m["after"])
     return False
 
 
