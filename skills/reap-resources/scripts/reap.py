@@ -1247,15 +1247,16 @@ ORCA_DATA = ("~/.orca", "~/Library/Application Support/orca")
 ESCAPES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\s")
 # The two ways Claude Code draws a suggestion: right behind the prompt sign, or at column 3 of a line where it then shows
 # the cursor. Dim text anywhere else (a status line) is no suggestion.
+ALT_SCREEN = re.compile(r"\x1b\[\?(?:1049|1047|47)[hl]")
 SUGGESTION = re.compile(r"(?:❯[ \xa0]\x1b\[2m(?P<a>.*?)\x1b\[m|\x1b\[\d+;3H\x1b\[2m(?P<b>.*?)\x1b\[m(?=\x1b\[3G\x1b\[\?25h))"
                         r"(?P<after>.*)", re.S)
 
 
 def terminal_log(path):
     """What the terminal printed since its last resize or clear, from Orca's log of it: a 9-byte header, then frames of
-    type, length (u32 le) and payload. None for any other format and for a cut frame."""
+    type, length (u32 le) and payload. None for any other format, a cut frame and a missing batch."""
     fixed = {1: 4, 3: 4, 4: 0}  # sequence number, resize, clear; type 2 is the output
-    raw, at, out = path.read_bytes(), 9, []
+    raw, at, out, batch = path.read_bytes(), 9, [], None
     if raw[:5] != b"OCKL\x01":
         return None
     while at < len(raw):
@@ -1264,7 +1265,11 @@ def terminal_log(path):
             return None
         if raw[at] == 2:
             out.append(raw[start:end])
-        elif raw[at] != 1:
+        elif raw[at] == 1:
+            last, batch = batch, int.from_bytes(raw[start:end], "little")
+            if last is not None and batch != last + 1:
+                return None
+        else:
             out.clear()  # what was drawn before moved or went
         at = end
     return b"".join(out).decode(errors="replace")
@@ -1291,7 +1296,8 @@ def suggested(t, draft):
             continue
         last = text.rfind("\x1b[2m")
         m = last >= 0 and SUGGESTION.search(text, max(0, last - 12))
-        if not m or ESCAPES.sub("", m["a"] or m["b"] or "") != ESCAPES.sub("", draft) or ESCAPES.sub("", m["after"]):
+        if not m or ESCAPES.sub("", m["a"] or m["b"] or "") != ESCAPES.sub("", draft) or ESCAPES.sub("", m["after"]) or \
+                ALT_SCREEN.search(m["after"]):  # the other screen buffer has its own prompt line
             return False
         # Asked last: output since the listing (a suggestion just accepted) may not have been in the log yet.
         now = (orca_json("terminal", "show", "--terminal", t["handle"]) or {}).get("terminal") or {}

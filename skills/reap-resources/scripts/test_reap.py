@@ -666,7 +666,7 @@ for screen in ({**SCREEN, "tail": ["Enter to select", *BOX()]}, None, {**SCREEN,
 # empty for both. Only Orca's raw log of the terminal tells them apart; anything but an untouched suggestion keeps it.
 GHOST, TURN = "\x1b[37;3H\x1b[2mrun the tests\x1b[m\x1b[3G\x1b[?25h", "\x1b[2mhint\x1b[m done\r\n\u276f\xa0"
 HEAD = b"OCKL\x01\0\0\0\0"
-rec = lambda text: b"\x01\x04\0\0\0A\0\0\0\x02" + len(text.encode()).to_bytes(4, "little") + text.encode()
+rec = lambda text, n=0: b"\x01\x04\0\0\0" + n.to_bytes(4, "little") + b"\x02" + len(text.encode()).to_bytes(4, "little") + text.encode()
 shown = {}  # what `orca terminal show` says after the screen was read
 with tempfile.TemporaryDirectory() as t:
     log = pathlib.Path(t, "terminal-history", "w%3A%3A%2Fa%20b%40%401", "output.log")
@@ -684,18 +684,20 @@ with tempfile.TemporaryDirectory() as t:
                 (False, TURN, "run the tests"), (False, TURN, GHOST, "run the tests"),  # typed; accepted or typed over
                 (False, TURN, GHOST, "r"), (False, TURN, "r\x1b[2mun the tests\x1b[m"),  # its first letter typed
                 (False, TURN, "run the tests", "\x1b[40;3H\x1b[2mrun the tests\x1b[m\x1b[37;16H\x1b[?25h"),  # a status line
+                (False, TURN, GHOST, "\x1b[?1049l"),  # back to the other screen buffer
                 (False, TURN, "\x1b[2mrun the tests"), (False,)):
-            log.write_bytes(HEAD + b"".join(map(rec, parts)))
+            log.write_bytes(HEAD + b"".join(map(rec, parts, range(65, 99))))
             assert drafted() == [("term_j", want)], parts
         good = HEAD + rec(TURN + GHOST)
-        for bad in (good[9:], good + rec("run the tests")[:-3], good + rec("x")[:-1], good + b"\x02", good + b"\x07\0\0\0\0"):
+        for bad in (good[9:], good + rec("run the tests", 1)[:-3], good + rec("x", 1)[:-1], good + b"\x02",
+                    good + b"\x07\0\0\0\0", good + rec("\x1b[K", 2)):
             log.write_bytes(bad)
-            assert drafted() == kept, bad  # no header, a cut frame, an unknown frame
+            assert drafted() == kept, bad  # no header, a cut frame, an unknown frame, a missing batch
         resize, clear = b"\x03\x04\0\0\0\x50\0\x18\0", b"\x04\0\0\0\0"
         for frame in (resize, clear):  # only a suggestion drawn after it counts
             log.write_bytes(good + frame)
             assert drafted() == kept
-            log.write_bytes(good + frame + rec(GHOST))
+            log.write_bytes(good + frame + rec(GHOST, 1))
             assert drafted() == [("term_j", True)]
         log.write_bytes(good)
         assert drafted() == [("term_j", True)]
