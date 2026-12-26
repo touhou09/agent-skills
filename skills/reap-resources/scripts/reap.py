@@ -199,6 +199,21 @@ def busy_shells(claude, rows):
                   and not GIT_WATCHER.fullmatch(r["cmd"].strip()))
 
 
+# The Codex plugin's app-server broker: started detached by a review, it outlives the review and the session.
+CODEX_BROKER = re.compile(r"\S+ \S*/app-server-broker\.mjs serve .*--endpoint unix:(\S+)")
+
+
+def broker_idle(pid, rows):
+    """The Codex broker at pid has no client: only its listener is open on its socket. A review, foreground or a
+    background job, holds a connection to it for the whole turn, and an accepted connection shows in lsof with the
+    socket's path too. Unreadable counts as busy: a wrong "idle" breaks a review, a wrong "busy" only waits."""
+    m = CODEX_BROKER.match((rows.get(pid) or {}).get("cmd", ""))
+    if not m:
+        return False
+    out = run([shutil.which("lsof") or "/usr/sbin/lsof", "-nP", "-a", "-p", str(pid), "-U", "-Fn"], check=False)
+    return bool(out) and out.splitlines().count("n" + m.group(1)) == 1
+
+
 def human_shell(pid, rows):
     """A shell a person types into: a login shell (Orca and Terminal start `-zsh`) or a shell straight under a
     terminal multiplexer or sshd."""

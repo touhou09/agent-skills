@@ -228,6 +228,73 @@ assert cards.act({**item, "head": PRHEAD}, {}).startswith("건너뜀") and not c
 assert cards.act({**item, "verdict": cards.REMOVE}, {}).startswith("건너뜀") and not closed
 cards.read_machine, cards.cards_listing, cards.gather, reap.run = saved
 
+# A Codex plugin broker left behind by a finished review: idle (no client on its socket), it and its whole tree
+# (`codex app-server`, the MCP servers under it) say nothing; busy, or any other process beside it, keeps the card.
+BROKER = "node /x/codex/1.0.0/scripts/app-server-broker.mjs serve --endpoint unix:/t/b.sock --cwd /c --pid-file /t/b.pid"
+brk = {50: row(50, BROKER), 51: row(51, "/x/codex app-server", 50), 52: row(52, "node mcp-server.js", 51)}
+in_card = {p: CARD for p in brk}
+idle = lambda p, rows: p == 50
+v = verdict(machine(rows=brk, cwd_of=in_card, prs=MERGED, broker_idle=idle), branch_prs=[PR])
+assert v[0] == cards.REMOVE, v
+f = cards.gather({"path": CARD}, machine(rows=brk, cwd_of=in_card, prs=MERGED, broker_idle=idle), fake(branch_prs=[PR]))
+assert f["brokers"] == [{"pid": 50, "cmd": BROKER, "start": brk[50]["start"]}], f["brokers"]
+v = verdict(machine(rows=brk, cwd_of=in_card, prs=MERGED, broker_idle=lambda p, rows: False), branch_prs=[PR])
+assert v[:2] == (cards.KEEP, "카드 안에 프로세스 pid 50"), v
+dev = {**brk, 60: row(60, "node vite")}
+v = verdict(machine(rows=dev, cwd_of={**in_card, 60: CARD}, prs=MERGED, broker_idle=idle), branch_prs=[PR])
+assert v[:2] == (cards.KEEP, "카드 안에 프로세스 pid 60"), v
+
+# broker_idle reads lsof: only the listener open on the broker's socket is idle; an accepted client connection shows
+# as a second entry with the same path. Unreadable is busy; a process that is not a broker is never asked about.
+saved_run = reap.run
+lsof = lambda extra: lambda cmd, **kw: "p50\nf12\nn->0xabc\nf17\nn/t/b.sock\n" + extra
+reap.run = lsof("")
+assert reap.broker_idle(50, brk)
+reap.run = lsof("f18\nn/t/b.sock\n")
+assert not reap.broker_idle(50, brk)
+reap.run = lambda cmd, **kw: None
+assert not reap.broker_idle(50, brk)
+reap.run = lambda cmd, **kw: 1 / 0
+assert not reap.broker_idle(51, brk) and not reap.broker_idle(99, brk)
+reap.run = saved_run
+
+# The same check against a real socket: a listener with no client is idle, one with a client connected is busy.
+if reap.shutil.which("lsof") or os.path.exists("/usr/sbin/lsof"):
+    sock = os.path.join(tempfile.mkdtemp(), "b.sock")
+    srv = subprocess.Popen([sys.executable, "-c", "import socket,sys,time; s=socket.socket(socket.AF_UNIX); "
+                            "s.bind(sys.argv[1]); s.listen(); print(1, flush=True); c=s.accept(); time.sleep(30)", sock],
+                           stdout=subprocess.PIPE, text=True)
+    srv.stdout.readline()
+    fake_rows = {srv.pid: row(srv.pid, BROKER.replace("/t/b.sock", sock))}
+    assert reap.broker_idle(srv.pid, fake_rows)
+    import socket as _socket
+    cli = _socket.socket(_socket.AF_UNIX)
+    cli.connect(sock)
+    import time as _time
+    _time.sleep(0.3)
+    assert not reap.broker_idle(srv.pid, fake_rows)
+    cli.close()
+    srv.kill()
+    srv.wait()
+
+# apply stops the idle brokers (pid, cmd and start checked by kill_tree) before the worktree goes; a broker it may not
+# stop keeps the card.
+saved = cards.read_machine, cards.cards_listing, cards.gather, reap.run, reap.kill_tree, reap.act
+done = []
+cards.read_machine = lambda cfg: machine(rows=brk, cwd_of=in_card, prs=MERGED, broker_idle=idle)
+cards.cards_listing = lambda repo_list=(): [{"path": CARD}]
+cards.gather = lambda w, m: saved[2](w, m, fake(branch_prs=[PR]))
+reap.kill_tree = lambda item, notes: done.append(("kill", item["pid"], item["start"])) or "종료"
+reap.act = lambda item, notes: done.append(("rm", item["kind"])) or "worktree 제거"
+item = {"path": CARD, "verdict": cards.REMOVE, "head": HEAD, "close": []}
+out = cards.act(item, {})
+assert done == [("kill", 50, brk[50]["start"]), ("rm", "orca-worktree")], done
+assert "broker" in out, out
+done.clear()
+reap.kill_tree = lambda item, notes: done.append("kill") or "건너뜀: 트리에 사람이 띄운 셸·그 자식(pid 9)"
+assert cards.act(item, {}).startswith("삭제는 건너뜀") and done == ["kill"], done
+cards.read_machine, cards.cards_listing, cards.gather, reap.run, reap.kill_tree, reap.act = saved
+
 # janitor integration: card is the scheduled kind, the old card kinds are not.
 assert "card" in reap.SCHEDULED and "orca-worktree" not in reap.SCHEDULED and "done-card" not in reap.SCHEDULED
 prompt = reap.schedule_prompt(pathlib.Path("/x/reap.py"), pathlib.Path("/s"))

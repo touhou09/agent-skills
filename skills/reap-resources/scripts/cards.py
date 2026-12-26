@@ -134,10 +134,11 @@ def read_screen(handle, run=sh):
         return None
 
 
-def processes_in(path, rows, cwd_of):
-    """(claude pids, busy shells a Claude session runs (reap.busy_shells), other pids): an Orca terminal's shell at its
-    prompt counts as nothing, and so do a session's other children (MCP servers). Anything else (a dev server, a
-    person's command) is "other"."""
+def processes_in(path, rows, cwd_of, broker_idle=reap.broker_idle):
+    """(claude pids, busy shells a Claude session runs (reap.busy_shells), other pids, idle Codex brokers): an Orca
+    terminal's shell at its prompt counts as nothing, and so do a session's other children (MCP servers) and an idle
+    broker's whole tree (`codex app-server`, its MCP servers), which act stops. Anything else (a dev server, a
+    person's command, a busy broker) is "other"."""
     inside = [p for p, c in cwd_of.items() if reap.under(reap.real(c), path) and p in rows]
     claude = {p for p in inside if reap.is_claude(rows[p]["cmd"])}
     busy = reap.busy_shells(claude, rows)
@@ -150,9 +151,11 @@ def processes_in(path, rows, cwd_of):
             if p in claude:
                 return True
         return False
-    other = sorted(p for p in inside if p not in claude and not agents_child(p)
+    brokers = sorted(p for p in inside if p not in claude and not agents_child(p) and broker_idle(p, rows))
+    theirs = {q for b in brokers for q in reap.tree(b, rows)}
+    other = sorted(p for p in inside if p not in claude and p not in theirs and not agents_child(p)
                    and not (reap.human_shell(p, rows) and reap.orca_shell(p, rows)))
-    return sorted(claude), busy, other
+    return sorted(claude), busy, other, [{k: rows[b][k] for k in ("pid", "cmd", "start")} for b in brokers]
 
 
 def gather(w, m, run=None):
@@ -205,8 +208,8 @@ def gather(w, m, run=None):
     if not ref or not f["carried"]:
         f["landed"], f["landed_via"] = landed(p, head, run)
     f["unpushed"] = "none" if f.get("landed") else unpushed(p, head, f["pr_head"], run)
-    claude, busy, other = processes_in(p, m["rows"], m["cwd_of"])
-    f.update(claude=claude, busy=busy, other=other, quiet=m["quiet"](p))
+    claude, busy, other, brokers = processes_in(p, m["rows"], m["cwd_of"], m.get("broker_idle", reap.broker_idle))
+    f.update(claude=claude, busy=busy, other=other, brokers=brokers, quiet=m["quiet"](p))
     terms = run(["orca", "terminal", "list", "--worktree", f"path:{p}", "--json"])
     try:
         res = json.loads(terms)["result"]
@@ -378,9 +381,16 @@ def act(item, cfg, wait=5.0):
         time.sleep(1)
     if not got or got[0] != REMOVE:
         return f"터미널 {len(close)}개 닫음, 삭제는 건너뜀: {got[1] if got else '다시 찾지 못함'}"
+    # SIGTERM is the broker's own shutdown; kill_tree takes the tree first, so a child that outlives it goes too.
+    notes = []
+    for b in got[3].get("brokers") or ():
+        if (res := reap.kill_tree(b, notes)).startswith(("건너뜀", "거부됨")):
+            return f"삭제는 건너뜀: Codex broker pid {b['pid']} {res}"
     out = reap.act({"kind": "orca-worktree", "key": f"orca-worktree:{item['path']}", "name": item["path"],
                     "regenerated": got[3].get("regenerated")}, [])
-    return (f"터미널 {len(close)}개 닫음, " if close else "") + out
+    stopped = len(got[3].get("brokers") or ())
+    return (f"터미널 {len(close)}개 닫음, " if close else "") + (f"idle Codex broker {stopped}개 멈춤, " if stopped else "") + \
+        out + "".join(f" ({n})" for n in notes)
 
 
 def main(argv):
