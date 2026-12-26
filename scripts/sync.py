@@ -251,7 +251,8 @@ def classify(lines, title, draft="", agent=None):
     if agent is None and BUSY_TITLE.match(title):
         return "title shows the agent is busy"
     if draft:
-        # Orca's own composer, not the terminal: the screen's prompt box can be empty while it holds text.
+        # Orca cuts the prompt line's text from the screen into `draft`, so the box looks empty while it holds text. It does
+        # the same with Claude Code's dim suggestion, which cannot be told from typed text here: both are a reason.
         return f"Orca composer holds a draft (not on screen): {draft[:40]!r}"
     if any("\x1b[200~" in l or "^[[200~" in l for l in lines):
         return "shell, not Claude"
