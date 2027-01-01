@@ -225,7 +225,7 @@ def over_review_cap(tool, args, agent, transcript):
             "Ask your lead, or the user when there is none, and end the turn: give each open Act-on finding with its severity, whether it repeats an "
             "earlier one, and your choice of splitting the ticket, redesigning that part, or landing with the finding "
             "as a follow-up. Report commits after the last pass as NOT VERIFIED by review, never as PASS. "
-            "The answer allows more rounds only with a line `REVIEW_ROUNDS: <n>`, n the new total.")
+            "The answer allows more rounds only with a line `REVIEW_ROUNDS: <n>` on its own, n the rounds in all.")
 
 
 def command_text(cmd):

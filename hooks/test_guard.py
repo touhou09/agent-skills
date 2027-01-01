@@ -13,10 +13,12 @@ def run(tool, tool_input, own, transcript=None, agent=None, session="s0", field=
     env["AGENT_SKILLS_STATE"] = f"{HOME}/state"
     env["ORCA_TERMINAL_HANDLE"] = own
     env["HOME"] = HOME
-    out = subprocess.run([sys.executable, HERE / "guard.py"], input=json.dumps(
+    done = subprocess.run([sys.executable, HERE / "guard.py"], input=json.dumps(
         {"tool_name": tool, "tool_input": tool_input, "cwd": HOME, "transcript_path": transcript, "agent_type": agent,
          "session_id": session}),
-        capture_output=True, text=True, env=env).stdout
+        capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done.stderr  # a crash is not "no decision"
+    out = done.stdout
     return json.loads(out)["hookSpecificOutput"][field] if out.strip() else "none"
 
 
