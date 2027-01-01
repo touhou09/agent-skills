@@ -83,13 +83,15 @@ SLEEP_SOURCE = "(agent-skills hooks/guard.py)"
 SLEEP_LOOP = re.compile(r"(?:^|[;&|(\s])(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+(\$|\d+)")
 ROUNDS_MARK = "[gate:review-rounds]"
 REVIEW_ROUNDS = 3
-ROUNDS_LINE = re.compile(r"\bREVIEW_ROUNDS:\s*(\d+)\b")
-MAIL_CHECK = re.compile(r"\borca\s+orchestration\s+check\b")
-# The three ways a Codex review starts; the first two name their result, which tells a design check from a review.
-CODEX_EXEC = re.compile(r"\bcodex\s+exec\b(?=[^;&|\n]*\s(?:-s|--sandbox)[\s=]+read-only\b)")
-CODEX_OUT = re.compile(r"""\s(?:-o|--output-last-message)[\s=]+["']?(?:[^\s"']*/)?([^\s"'/]+)""")
-CODEX_RUNNER = re.compile(r"""\bpython3?\s+["']?[^\s"']*review\.py["']?\s+(?:"[^"]*"|'[^']*'|\S+)\s+["']?([\w.-]+)""")
-CODEX_COMPANION = re.compile(r"""codex-companion\.mjs["']?\s+(?:adversarial-)?review\b""")
+ROUNDS_LINE = re.compile(r"^[ \t]*REVIEW_ROUNDS:[ \t]*(\d+)[ \t]*\r?$", re.M)
+LEAD_MAIL = re.compile(r"\borca\s+orchestration\s+(?:check|ask)\b")
+# The three ways a Codex review starts. The first two name their result or prompt file, which tells a design check
+# from a review.
+CODEX_EXEC = re.compile(r"\bcodex\s+exec\b(?![^;&|\n]*\s(?:--help|-h)\b)")
+CODEX_FILE = re.compile(r"""(?:\s(?:-o|--output-last-message)[\s=]+|<\s*)["']?(?:[^\s"']*/)?([^\s"'/]+)""")
+CODEX_RUNNER = re.compile(r"""\bpython3?\s+["']?(?:[^\s"']*/)?review\.py["']?\s+(?:"[^"]*"|'[^']*'|\S+)\s+["']?([\w.-]+)""")
+CODEX_COMPANION = re.compile(r"""\bnode\s+["']?[^\s"']*codex-companion\.mjs["']?\s+(?:adversarial-)?review\b""")
+DESIGN_CHECK = re.compile(r"\bFollow\s+\S*design-check\.md")
 ORCA_ASK = {"reset", "worker-abandon", "gate-resolve"}
 ORCH_ASK = {"heavy", "set", "init", "backfill"}
 SETUP_ASK = (f"{PLUGIN} setup: install the 15-minute sync job, turn on the default-on automations (janitor, pressure-watch) "
@@ -162,45 +164,48 @@ def lead_session(agent, session, transcript):
 def review_kind(tool, args):
     """"claude" or "codex" when this call starts a code review, else None."""
     if tool == "Agent":
-        return "claude" if str(args.get("subagent_type") or "").removeprefix(f"{PLUGIN}:") == "reviewer" else None
+        reviewer = str(args.get("subagent_type") or "").removeprefix(f"{PLUGIN}:") == "reviewer"
+        return "claude" if reviewer and not DESIGN_CHECK.search(str(args.get("prompt") or "")) else None
     cmd = str(args.get("command") or "") if tool == "Bash" else ""
-    if CODEX_COMPANION.search(cmd):
-        return "codex"
-    names = [m[1] for m in CODEX_RUNNER.finditer(cmd)]
-    if "codex" in cmd:
-        for run in CODEX_EXEC.finditer(command_text(cmd)):
-            out = CODEX_OUT.search(cmd, run.start())
-            names.append(out[1] if out else "")
-    return "codex" if any(not name.startswith("design") for name in names) else None
+    if "codex" not in cmd and "review.py" not in cmd:
+        return None
+    text = command_text(cmd)  # same length as cmd, so a start blanked in it is quoted text, not a command
+    names = [m[1] for m in CODEX_RUNNER.finditer(cmd) if text.startswith("python", m.start())]
+    names += ["" for m in CODEX_COMPANION.finditer(cmd) if text.startswith("node", m.start())]
+    for run in CODEX_EXEC.finditer(text):
+        named = CODEX_FILE.search(cmd, run.end())
+        names.append(named[1] if named else "")
+    return "codex" if any("design" not in name for name in names) else None
 
 
 def review_passes(transcript, kind):
     """(passes of this kind that ran, the round cap) from the session's transcript."""
     calls, passes, cap = {}, set(), REVIEW_ROUNDS
-    with open(transcript, encoding="utf-8") as f:
+    with open(transcript, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
                 rec = json.loads(line)
-            except ValueError:  # a line still being written
+                message = rec.get("message") or {}
+                content = message.get("content")
+                for b in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
+                    said = ""
+                    if rec["type"] == "assistant" and b["type"] == "tool_use":
+                        calls[b["id"]] = (b["name"], b.get("input") or {}, message.get("id"))
+                    elif rec["type"] == "user" and b["type"] == "tool_result":
+                        tool, args, mid = calls.pop(b.get("tool_use_id"), (None, {}, None))
+                        if b.get("is_error"):
+                            continue
+                        if review_kind(tool, args) == kind:
+                            passes.add(mid)  # two reviewers of one kind started in one message are one round
+                        if tool == "Bash" and LEAD_MAIL.search(str(args.get("command"))):
+                            out = b.get("content")
+                            out = out if isinstance(out, str) else "\n".join(c.get("text") or "" for c in out or [])
+                            said = re.sub(r'\\n|(?<!\\)"', "\n", out)  # the lines inside a --json body
+                    elif rec["type"] == "user" and b["type"] == "text" and not rec.get("isMeta"):
+                        said = b["text"]
+                    cap = int((ROUNDS_LINE.findall(said) or [cap])[-1])
+            except (ValueError, TypeError, AttributeError, KeyError):  # a half-written or odd record: skip it alone
                 continue
-            message = rec.get("message") or {}
-            content = message.get("content")
-            blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
-            for b in blocks:
-                if rec.get("type") == "assistant" and b.get("type") == "tool_use":
-                    calls[b["id"]] = (b["name"], b.get("input") or {}, message.get("id"))
-                elif rec.get("type") != "user":
-                    continue
-                elif b.get("type") == "tool_result":
-                    tool, args, mid = calls.pop(b.get("tool_use_id"), (None, {}, None))
-                    if b.get("is_error"):
-                        continue
-                    if review_kind(tool, args) == kind:
-                        passes.add(mid)  # two reviewers of one kind started in one message are one round
-                    if tool == "Bash" and MAIL_CHECK.search(str(args.get("command"))):
-                        cap = int((ROUNDS_LINE.findall(json.dumps(b.get("content"))) or [cap])[-1])
-                elif b.get("type") == "text" and not rec.get("isMeta"):
-                    cap = int((ROUNDS_LINE.findall(b["text"]) or [cap])[-1])
     return len(passes), cap
 
 
@@ -211,7 +216,7 @@ def over_review_cap(tool, args, agent, transcript):
         return None
     try:
         passes, cap = review_passes(transcript, kind)
-    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+    except OSError:
         return None
     if passes <= cap:  # the cap's rounds, and one pass over the last round's fixes
         return None

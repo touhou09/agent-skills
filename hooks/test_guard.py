@@ -333,6 +333,18 @@ assert bash(RUNNER, transcript=session(*other, ("Agent", {"subagent_type": "agen
 for cmd in (*DESIGN, "cat /p/scripts/review.py", "echo 'codex exec -s read-only'"):
     assert bash(cmd, transcript=session(*four), agent=COORD) == "none", cmd
 assert agent_call(session(*claude4), args={"subagent_type": "agent-skills:implementer"}) == "none"
+# The reviewer agent's design check is no review either, and neither is a command that only looks like the runner.
+check = {**REVIEWER, "prompt": "Follow /p/design-check.md, part Check, with ticket /t and design /d"}
+assert agent_call(session(("Agent", check, False), *claude4[:3])) == "none"
+assert agent_call(session(*claude4), args=check) == "none"
+for cmd in ("python3 preview.py --port 8000", 'echo "python3 /p/scripts/review.py /tmp review x"', "codex exec - < $OUT/design-check.txt"):
+    assert bash(cmd, transcript=session(*four), agent=COORD) == "none", cmd
+assert bash("codex exec - < prompt.md", transcript=session(*[("Bash", {"command": "codex exec - < prompt.md"}, False)] * 4),
+            agent=COORD) == "deny"  # the shape orchestrate's brief prescribes
+odd = session(*claude4)
+with open(odd, "a") as f:
+    f.write('\nnull\n[]\n{"type": "user", "message": {"content": [null]}}\n{"type": "user", "message": "x"}\n')
+assert agent_call(odd) == "deny"  # an odd record is skipped alone
 # Only the coordinator, one ticket per session, is counted; no transcript, no decision.
 assert agent_call(session(*claude4), agent=None) == "none"
 assert agent_call(f"{HOME}/missing.jsonl") == "none" and agent_call(None) == "none"
@@ -341,6 +353,11 @@ assert agent_call(session(*claude4, brief="x\nREVIEW_ROUNDS: 4\ny")) == "none"
 assert agent_call(session(*claude4[:2], brief="REVIEW_ROUNDS: 1")) == "deny"
 mail = ("Bash", {"command": f"{CHECK} --terminal term_me"}, False, "REVIEW_ROUNDS: 5")
 assert agent_call(session(*claude4, mail)) == "none"
+ask = "orca orchestration ask --resume m --wait"
+for cmd, text in ((f"{CHECK} --terminal term_me --json", json.dumps({"body": "Approved\nREVIEW_ROUNDS: 5\nGo"})),
+                  (ask, "REVIEW_ROUNDS: 5"), (ask, json.dumps({"answer": "REVIEW_ROUNDS: 5"}))):
+    assert agent_call(session(*claude4, ("Bash", {"command": cmd}, False, text))) == "none", (cmd, text)
+assert agent_call(session(*claude4, brief="Does REVIEW_ROUNDS: 8 work?")) == "deny"  # a mention is not the line
 assert agent_call(session(*claude4, ("Bash", {"command": "echo REVIEW_ROUNDS: 5"}, False, "REVIEW_ROUNDS: 5"))) == "deny"
 why = agent_call(session(*claude4), field="permissionDecisionReason")
 assert why.startswith("[gate:review-rounds] (agent-skills hooks/guard.py) ") and "REVIEW_ROUNDS: <n>" in why, why
