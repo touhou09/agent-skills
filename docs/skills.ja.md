@@ -1,4 +1,4 @@
-<!-- translated-from: d2d9dd0e36e841db6f1e9b1eeddb9988624cf85f -->
+<!-- translated-from: 9ba3714bec305e615579b828a0719f3304f785ea -->
 # スキルカタログ
 
 `agent-skills` プラグインに入っているスキル32個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック7個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
@@ -465,7 +465,7 @@ PR を受け持つスキルとマージする主体:
 | 許可 | `orch <コマンド>`。任意のコマンドを実行する `heavy`、マージポリシーを変えうる `set`・`init`、台帳を書き換える `backfill` は除きます |
 | 拒否 | 他のターミナルの Orca メールボックスを読む `check`/`inbox --terminal <他人の handle>`。同じコマンドの中で `$ORCA_TERMINAL_HANDLE` を束縛し直す場合も含みます |
 | 拒否 | `run_in_background` なしで5秒以上の sleep でポーリングするループ（`until`/`while`/`for … do … sleep N`）。バックグラウンドの呼び出しは終わると通知でセッションを起こすので、その出力ファイルはポーリングしません。条件を見張る必要があれば `Monitor` を使います |
-| 拒否 | `agent-skills:coordinator` のセッションが上限を超えて始めるレビュー。上限は3回と、最後の修正だけを見る1回で、`reviewer` エージェントと Codex を別々に数えます。設計の確認と失敗した呼び出しは数えません。ブリーフかリードのメールに `REVIEW_ROUNDS: <n>` の行があれば、その値が上限になります |
+| 拒否 | `agent-skills:coordinator` のセッションが上限を超えて始めるレビュー。上限は3回と、最後の修正だけを見る1回で、`reviewer` エージェントと Codex を別々に数えます。設計の確認と失敗した呼び出しは数えません。ブリーフかリードのメールに `REVIEW_ROUNDS: <n>` だけの行があれば、上限は n 回と、最後の修正だけを見る1回になります |
 | 確認 | `python3 <チェックアウトの絶対パス>/scripts/setup.py --actions-only [--orca-run]`。Claude の設定は書かず、同期ジョブと定期自動化を有効にする段階なので、auto mode でも人に権限ダイアログを出します |
 
 許可を出すのは、シェルの演算子、リダイレクト、置換、変数を含まない単一のコマンドだけです。変数は `$ORCA_TERMINAL_HANDLE` だけが例外です。コマンド名のすぐ後にサブコマンドが来る必要があり、フラグが先に来たら判定しません。判定しなかった呼び出しは、ふだんの権限の流れ（auto mode の分類器、ユーザーのルール）に乗ります。
