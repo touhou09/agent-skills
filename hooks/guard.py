@@ -24,6 +24,12 @@ Deny: a foreground Bash call that polls with a sleep loop (`until/while/for …;
 variable). Workers kept one running for up to ten minutes over a background call's output file; the
 call's completion notice already wakes them, and `Monitor` runs a real until-loop.
 
+Deny: an `agent-skills:coordinator` session starting one more review after the round cap (deliver-ticket SKILL.md §3):
+three rounds and one pass over the last fixes, counted in its transcript for each reviewer kind, the `reviewer` agent
+and Codex. Prose alone did not hold it: tickets ran up to 19 rounds. A `REVIEW_ROUNDS: <n>` line in the brief or in
+mail the session reads sets another cap. Design checks and failed calls do not count; a run that hides its failure
+(`…; echo $?`) does.
+
 Allow, so workers never stall on a prompt hours after they loaded a skill:
 - this plugin's skills
 - `orca orchestration <verb>`, except reset, worker-abandon and gate-resolve
@@ -75,6 +81,15 @@ SLEEP_MARK = "[gate:sleep-loop]"
 # The hook's name after the marker: the model sees only the reason text, not which hook wrote it.
 SLEEP_SOURCE = "(agent-skills hooks/guard.py)"
 SLEEP_LOOP = re.compile(r"(?:^|[;&|(\s])(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+(\$|\d+)")
+ROUNDS_MARK = "[gate:review-rounds]"
+REVIEW_ROUNDS = 3
+ROUNDS_LINE = re.compile(r"\bREVIEW_ROUNDS:\s*(\d+)\b")
+MAIL_CHECK = re.compile(r"\borca\s+orchestration\s+check\b")
+# The three ways a Codex review starts; the first two name their result, which tells a design check from a review.
+CODEX_EXEC = re.compile(r"\bcodex\s+exec\b(?=[^;&|\n]*\s(?:-s|--sandbox)[\s=]+read-only\b)")
+CODEX_OUT = re.compile(r"""\s(?:-o|--output-last-message)[\s=]+["']?(?:[^\s"']*/)?([^\s"'/]+)""")
+CODEX_RUNNER = re.compile(r"""\bpython3?\s+["']?[^\s"']*review\.py["']?\s+(?:"[^"]*"|'[^']*'|\S+)\s+["']?([\w.-]+)""")
+CODEX_COMPANION = re.compile(r"""codex-companion\.mjs["']?\s+(?:adversarial-)?review\b""")
 ORCA_ASK = {"reset", "worker-abandon", "gate-resolve"}
 ORCH_ASK = {"heavy", "set", "init", "backfill"}
 SETUP_ASK = (f"{PLUGIN} setup: install the 15-minute sync job, turn on the default-on automations (janitor, pressure-watch) "
@@ -142,6 +157,70 @@ def started_as_lead(transcript):
 
 def lead_session(agent, session, transcript):
     return agent == "agent-skills:lead" or declared_lead(session) or bool(transcript and started_as_lead(transcript))
+
+
+def review_kind(tool, args):
+    """"claude" or "codex" when this call starts a code review, else None."""
+    if tool == "Agent":
+        return "claude" if str(args.get("subagent_type") or "").removeprefix(f"{PLUGIN}:") == "reviewer" else None
+    cmd = str(args.get("command") or "") if tool == "Bash" else ""
+    if CODEX_COMPANION.search(cmd):
+        return "codex"
+    names = [m[1] for m in CODEX_RUNNER.finditer(cmd)]
+    if "codex" in cmd:
+        for run in CODEX_EXEC.finditer(command_text(cmd)):
+            out = CODEX_OUT.search(cmd, run.start())
+            names.append(out[1] if out else "")
+    return "codex" if any(not name.startswith("design") for name in names) else None
+
+
+def review_passes(transcript, kind):
+    """(passes of this kind that ran, the round cap) from the session's transcript."""
+    calls, passes, cap = {}, set(), REVIEW_ROUNDS
+    with open(transcript, encoding="utf-8") as f:
+        for line in f:
+            try:
+                rec = json.loads(line)
+            except ValueError:  # a line still being written
+                continue
+            message = rec.get("message") or {}
+            content = message.get("content")
+            blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+            for b in blocks:
+                if rec.get("type") == "assistant" and b.get("type") == "tool_use":
+                    calls[b["id"]] = (b["name"], b.get("input") or {}, message.get("id"))
+                elif rec.get("type") != "user":
+                    continue
+                elif b.get("type") == "tool_result":
+                    tool, args, mid = calls.pop(b.get("tool_use_id"), (None, {}, None))
+                    if b.get("is_error"):
+                        continue
+                    if review_kind(tool, args) == kind:
+                        passes.add(mid)  # two reviewers of one kind started in one message are one round
+                    if tool == "Bash" and MAIL_CHECK.search(str(args.get("command"))):
+                        cap = int((ROUNDS_LINE.findall(json.dumps(b.get("content"))) or [cap])[-1])
+                elif b.get("type") == "text" and not rec.get("isMeta"):
+                    cap = int((ROUNDS_LINE.findall(b["text"]) or [cap])[-1])
+    return len(passes), cap
+
+
+def over_review_cap(tool, args, agent, transcript):
+    """The reason to refuse this call as a review past the cap, else None."""
+    kind = review_kind(tool, args) if agent == f"{PLUGIN}:coordinator" and transcript else None
+    if not kind:
+        return None
+    try:
+        passes, cap = review_passes(transcript, kind)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return None
+    if passes <= cap:  # the cap's rounds, and one pass over the last round's fixes
+        return None
+    return (f"{ROUNDS_MARK} (agent-skills hooks/guard.py) {passes} {kind} review passes ran on this ticket; the cap is {cap} "
+            "rounds and one pass over the last fixes (deliver-ticket SKILL.md §3). Start no other review by any route. "
+            "Ask your lead, or the user when there is none, and end the turn: give each open Act-on finding with its severity, whether it repeats an "
+            "earlier one, and your choice of splitting the ticket, redesigning that part, or landing with the finding "
+            "as a follow-up. Report commits after the last pass as NOT VERIFIED by review, never as PASS. "
+            "The answer allows more rounds only with a line `REVIEW_ROUNDS: <n>`, n the new total.")
 
 
 def command_text(cmd):
@@ -410,7 +489,10 @@ def main():
     except ValueError:
         return 0
     tool, args = event.get("tool_name"), event.get("tool_input") or {}
-    if tool == "Bash":
+    refused = over_review_cap(tool, args, event.get("agent_type"), event.get("transcript_path"))
+    if refused:
+        decide("deny", refused)
+    elif tool == "Bash":
         bash(args.get("command") or "", args.get("run_in_background") is True, event.get("transcript_path"),
              event.get("agent_type"), str(event.get("session_id") or ""), event.get("cwd"))
     elif tool == "Skill":

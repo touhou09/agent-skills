@@ -124,8 +124,8 @@ TIMEBOX     Rough cap on working time. Time spent waiting for the answer to an `
             count, and a cap that runs out during that wait keeps the wait. Otherwise, when it
             runs out, report partial findings with --outcome failed and stop.
 LAND        Load `deliver-ticket` with the Skill tool before the first edit: the PROGRAM line
-            does not load it. Its review loop and round cap (§3) apply unless the ticket sets
-            another.
+            does not load it. Its review loop and round cap (§3) apply unless this brief
+            sets another with a `REVIEW_ROUNDS: <n>` line.
             After review, record the verdict on the reviewed head: orch verdict <slug> --pr <N>
             --sha <head> --source <independent-review, review:<reviewer>, verifier:<reviewer>,
             or live:<feature>; never the implementer>. When this brief has you wait for the

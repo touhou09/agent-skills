@@ -82,7 +82,9 @@ contract and unavailable-review handling.
 
 Sort every finding the way `interrogate`'s `references/lead-judgment.md` does — Act on,
 Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on finding. **Three rounds is the cap**
-unless the ticket or the program's standing orders set another. The cap bounds rounds, never
+unless the ticket or the program's standing orders set another; a demand that every reviewer
+pass does not. In a coordinator session `hooks/guard.py` refuses a review past it, until the brief
+or the lead's mail says `REVIEW_ROUNDS: <n>`. The cap bounds rounds, never
 fixes: an Act-on finding from the last round is still fixed, and one more pass reviews only
 those fixes. Past the cap, Consider items go into a
 "남은 검토" checklist in the PR body, each with its one-line reason, and become tickets only
