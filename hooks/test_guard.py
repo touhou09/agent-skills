@@ -286,4 +286,64 @@ for delim, raw in (("$'E\\x4fF'", "E\\x4fF"), ('"E\\OF"', "E\\OF")):
 # A directory is named as one, not as an unreadable file.
 assert bash("skills-sync card /") == "deny" and "names a directory" in reason("skills-sync card /")
 assert "skills-sync card <brief>" in reason(f'{NEW} --prompt "/goal fix X"'), "the deny names the helper"
+# A coordinator's review passes: three rounds and one pass over the last fixes, counted per reviewer kind from the transcript.
+COORD = "agent-skills:coordinator"
+CODEX = 'OUT=/t/w; codex exec -m m1 -s read-only -o "$OUT/review-{n}.md" - < "$OUT/p.txt" > "$OUT/r.log" 2>&1; echo "exit $?"'
+RUNNER = 'python3 /p/scripts/review.py "$OUT" review "Follow /p/design-check.md"'
+DESIGN = ('python3 /p/scripts/review.py "$OUT" design-check "Follow x"', "codex exec -s read-only -o $OUT/design-recheck-1.md - < p")
+REVIEWER = {"subagent_type": "agent-skills:reviewer", "prompt": "review"}
+
+
+def session(*calls, brief="do the ticket"):
+    """A transcript of (tool, input, is_error[, result text[, message id]]) calls after the brief."""
+    recs = [{"type": "user", "message": {"content": brief}}]
+    for i, (tool, args, error, *rest) in enumerate(calls):
+        text, mid = (rest + ["ok", f"m{i}"][len(rest):])[:2]
+        recs.append({"type": "assistant", "message": {"id": mid, "content": [
+            {"type": "tool_use", "id": f"t{i}", "name": tool, "input": args}]}})
+        recs.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": f"t{i}", "is_error": error, "content": [{"type": "text", "text": text}]}]}})
+    path = pathlib.Path(HOME) / "review-session.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs) + '{"type": "assist')  # a line still being written
+    return str(path)
+
+
+def codex(n, error=False):
+    return ("Bash", {"command": CODEX.format(n=n)}, error)
+
+
+def agent_call(transcript, agent=COORD, args=REVIEWER, **kw):
+    return run("Agent", args, "term_me", transcript, agent, **kw)
+
+
+four = [codex(n) for n in range(4)]
+claude4 = [("Agent", REVIEWER, False)] * 4
+assert bash(CODEX.format(n=4), transcript=session(*four[:3]), agent=COORD) == "none"  # the pass over the last fixes
+for cmd in (CODEX.format(n=5), RUNNER, 'node "/x/codex-companion.mjs" review --wait'):
+    assert bash(cmd, transcript=session(*four), agent=COORD) == "deny", cmd
+assert agent_call(session(*claude4[:3])) == "none"
+assert agent_call(session(*claude4)) == "deny"
+# The two reviewers of one round are two kinds; two of one kind in one message are one round.
+assert agent_call(session(*four)) == "none"
+assert agent_call(session(*[("Agent", REVIEWER, False, "ok", f"m{i // 2}") for i in range(6)])) == "none"
+# A run that failed or was refused is not a pass, and design checks, builds and reading the runner are not reviews.
+assert bash(RUNNER, transcript=session(*four[:3], *[codex(9, error=True)] * 3), agent=COORD) == "none"
+other = [("Bash", {"command": c}, False) for c in (*DESIGN, "cat /p/scripts/review.py", "codex exec --help")] * 2
+assert bash(RUNNER, transcript=session(*other, ("Agent", {"subagent_type": "agent-skills:implementer"}, False)), agent=COORD) == "none"
+for cmd in (*DESIGN, "cat /p/scripts/review.py", "echo 'codex exec -s read-only'"):
+    assert bash(cmd, transcript=session(*four), agent=COORD) == "none", cmd
+assert agent_call(session(*claude4), args={"subagent_type": "agent-skills:implementer"}) == "none"
+# Only the coordinator, one ticket per session, is counted; no transcript, no decision.
+assert agent_call(session(*claude4), agent=None) == "none"
+assert agent_call(f"{HOME}/missing.jsonl") == "none" and agent_call(None) == "none"
+# The ticket's brief or the lead's mail sets another cap, the last one wins; the coordinator's own text does not.
+assert agent_call(session(*claude4, brief="x\nREVIEW_ROUNDS: 4\ny")) == "none"
+assert agent_call(session(*claude4[:2], brief="REVIEW_ROUNDS: 1")) == "deny"
+mail = ("Bash", {"command": f"{CHECK} --terminal term_me"}, False, "REVIEW_ROUNDS: 5")
+assert agent_call(session(*claude4, mail)) == "none"
+assert agent_call(session(*claude4, ("Bash", {"command": "echo REVIEW_ROUNDS: 5"}, False, "REVIEW_ROUNDS: 5"))) == "deny"
+why = agent_call(session(*claude4), field="permissionDecisionReason")
+assert why.startswith("[gate:review-rounds] (agent-skills hooks/guard.py) ") and "REVIEW_ROUNDS: <n>" in why, why
+wired = json.loads((HERE / "hooks.json").read_text())["hooks"]["PreToolUse"]
+assert any("guard.py" in h["command"] and "Agent" in w["matcher"].split("|") for w in wired for h in w["hooks"])
 print("guard: all pass")
