@@ -472,7 +472,7 @@ PR 을 맡는 스킬과 머지 주체:
 ## hook
 
 ### 권한 결정
-`hooks/guard.py`(PreToolUse, `Bash|Skill`). 플러그인은 권한 규칙을 설정으로 실을 수 없어서 hook이 대신 결정한다. 목적은 워커가 스킬을 읽고 몇 시간 뒤 명령을 실행할 때 확인 창에서 멈추지 않게 하는 것이다.
+`hooks/guard.py`(PreToolUse, `Bash|Skill|Agent`). 플러그인은 권한 규칙을 설정으로 실을 수 없어서 hook이 대신 결정한다. 목적은 워커가 스킬을 읽고 몇 시간 뒤 명령을 실행할 때 확인 창에서 멈추지 않게 하는 것이다.
 
 | 결정 | 대상 |
 |---|---|
@@ -481,6 +481,7 @@ PR 을 맡는 스킬과 머지 주체:
 | 허용 | `orch <명령>`. 임의 명령을 실행하는 `heavy`, 머지 정책을 바꿀 수 있는 `set`·`init`, 원장을 다시 쓰는 `backfill`은 제외 |
 | 거부 | 다른 터미널의 Orca 메일함을 읽는 `check`/`inbox --terminal <남의 handle>`. 같은 명령 안에서 `$ORCA_TERMINAL_HANDLE`을 다시 바인딩하는 경우도 포함 |
 | 거부 | `run_in_background` 없이 5초 이상 sleep으로 폴링하는 루프(`until`/`while`/`for … do … sleep N`). 배경 호출은 끝나면 알림으로 세션을 깨우므로 그 출력 파일을 폴링하지 않는다. 조건을 지켜봐야 하면 `Monitor` |
+| 거부 | `agent-skills:coordinator` 세션이 상한을 넘겨 시작하는 리뷰. 상한은 3회와 마지막 수정만 보는 1회이고, `reviewer` 에이전트와 Codex를 따로 센다. 설계 점검과 실패한 호출은 세지 않는다. 브리프나 리드의 메일에 `REVIEW_ROUNDS: <n>`만 적은 줄이 있으면 상한은 n회와 마지막 수정만 보는 1회가 된다 |
 | 묻기 | `python3 <체크아웃 절대 경로>/scripts/setup.py --actions-only [--orca-run]`. Claude 설정은 쓰지 않고 동기화 작업·정기 자동화를 켜는 단계라, auto mode에서도 사람에게 권한 창을 띄운다 |
 
 허용은 셸 연산자, 리다이렉션, 치환, 변수가 없는 단일 명령에만 준다. 변수는 `$ORCA_TERMINAL_HANDLE` 하나만 예외다. 명령 이름 바로 뒤에 하위 명령이 와야 하고, 플래그가 먼저 오면 판정하지 않는다. 판정하지 않은 호출은 평소 권한 흐름(auto mode 분류기, 사용자의 규칙)을 탄다.

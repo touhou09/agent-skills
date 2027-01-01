@@ -1,4 +1,4 @@
-<!-- translated-from: 70354eb3e7fdb004675181f65be1a0b07a0117d2 -->
+<!-- translated-from: 9ba3714bec305e615579b828a0719f3304f785ea -->
 # Skill catalog
 
 This page covers the 32 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 7 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
@@ -454,7 +454,7 @@ Program state lives in `~/.claude/programs/<slug>/`: `program.json`, the append-
 ## Hooks
 
 ### Permission decisions
-`hooks/guard.py` (PreToolUse, `Bash|Skill`). A plugin can't ship permission rules as settings, so this hook makes the decision instead. The point is that a worker which read a skill hours earlier doesn't stall at a confirmation prompt when it finally runs the command.
+`hooks/guard.py` (PreToolUse, `Bash|Skill|Agent`). A plugin can't ship permission rules as settings, so this hook makes the decision instead. The point is that a worker which read a skill hours earlier doesn't stall at a confirmation prompt when it finally runs the command.
 
 | Decision | Applies to |
 |---|---|
@@ -463,6 +463,7 @@ Program state lives in `~/.claude/programs/<slug>/`: `program.json`, the append-
 | Allow | `orch <command>`, except `heavy` (runs arbitrary commands), `set` and `init` (can change the merge policy), and `backfill` (rewrites the ledger) |
 | Deny | `check`/`inbox --terminal <someone else's handle>`, which reads another terminal's Orca mailbox, including when the same command rebinds `$ORCA_TERMINAL_HANDLE` |
 | Deny | A loop that polls with a sleep of 5 seconds or more without `run_in_background` (`until`/`while`/`for … do … sleep N`). A background call wakes the session with a notification when it ends, so its output file is not polled. To watch a condition, use `Monitor` |
+| Deny | A review that an `agent-skills:coordinator` session starts past the cap: three rounds and one pass over the last fixes, counted separately for the `reviewer` agent and Codex. Design checks and failed calls do not count. A line with only `REVIEW_ROUNDS: <n>` in the brief or the lead's mail makes the cap n rounds and that one pass |
 | Ask | `python3 <absolute checkout path>/scripts/setup.py --actions-only [--orca-run]`. This step writes no Claude settings but turns on the sync job and scheduled automations, so it shows the human a permission dialog even in auto mode |
 
 Allow is given only to a single command with no shell operators, redirections, substitutions or variables. The one variable allowed is `$ORCA_TERMINAL_HANDLE`. The subcommand must come right after the command name; if a flag comes first, no decision is made. Calls without a decision go through the normal permission flow (the auto mode classifier and the user's own rules).
