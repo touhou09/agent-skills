@@ -91,7 +91,8 @@ CODEX_EXEC = re.compile(r"\bcodex\s+exec\b(?![^;&|\n]*\s(?:--help|-h)\b)")
 CODEX_FILE = re.compile(r"""(?:\s(?:-o|--output-last-message)[\s=]+|<\s*)["']?(?:[^\s"']*/)?([^\s"'/]+)""")
 CODEX_RUNNER = re.compile(r"""\bpython3?\s+["']?(?:[^\s"']*/)?review\.py["']?\s+(?:"[^"]*"|'[^']*'|\S+)\s+["']?([\w.-]+)""")
 CODEX_COMPANION = re.compile(r"""\bnode\s+["']?[^\s"']*codex-companion\.mjs["']?\s+(?:adversarial-)?review\b""")
-DESIGN_CHECK = re.compile(r"\bFollow\s+\S*design-check\.md")
+DESIGN_NAME = re.compile(r"(?<![a-z])design-(?:re)?check(?![a-z])")
+DESIGN_CHECK = re.compile(r"\b(?:Follow|Read)\s+\S*(?<![a-z])design-(?:re)?check(?![a-z])", re.I)
 ORCA_ASK = {"reset", "worker-abandon", "gate-resolve"}
 ORCH_ASK = {"heavy", "set", "init", "backfill"}
 SETUP_ASK = (f"{PLUGIN} setup: install the 15-minute sync job, turn on the default-on automations (janitor, pressure-watch) "
@@ -174,8 +175,24 @@ def review_kind(tool, args):
     names += ["" for m in CODEX_COMPANION.finditer(cmd) if text.startswith("node", m.start())]
     for run in CODEX_EXEC.finditer(text):
         named = CODEX_FILE.search(cmd, run.end())
-        names.append(named[1] if named else "")
-    return "codex" if any("design" not in name for name in names) else None
+        inline = DESIGN_CHECK.search(cmd, run.end())
+        names.append(named[1] if named else "design-check" if inline else "")
+    return "codex" if any(not DESIGN_NAME.search(name) for name in names) else None
+
+
+def mail_text(out):
+    """A mail command's output with the strings of its `--json` form decoded, so that a body's lines are lines."""
+    def strings(v):
+        if isinstance(v, str):
+            yield v
+        elif isinstance(v, (dict, list)):
+            for x in v.values() if isinstance(v, dict) else v:
+                yield from strings(x)
+    start = re.search(r"^\s*[{\[]", out, re.M)
+    try:
+        return "\n".join(strings(json.JSONDecoder().raw_decode(out[start.start():].lstrip())[0])) if start else out
+    except ValueError:
+        return out
 
 
 def review_passes(transcript, kind):
@@ -188,6 +205,8 @@ def review_passes(transcript, kind):
                 message = rec.get("message") or {}
                 content = message.get("content")
                 for b in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
+                    if not isinstance(b, dict):
+                        continue
                     said = ""
                     if rec["type"] == "assistant" and b["type"] == "tool_use":
                         calls[b["id"]] = (b["name"], b.get("input") or {}, message.get("id"))
@@ -200,7 +219,7 @@ def review_passes(transcript, kind):
                         if tool == "Bash" and LEAD_MAIL.search(str(args.get("command"))):
                             out = b.get("content")
                             out = out if isinstance(out, str) else "\n".join(c.get("text") or "" for c in out or [])
-                            said = re.sub(r'\\n|(?<!\\)"', "\n", out)  # the lines inside a --json body
+                            said = mail_text(out)
                     elif rec["type"] == "user" and b["type"] == "text" and not rec.get("isMeta"):
                         said = b["text"]
                     cap = int((ROUNDS_LINE.findall(said) or [cap])[-1])
