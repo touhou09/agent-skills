@@ -92,7 +92,7 @@ CODEX_FILE = re.compile(r"""(?:\s(?:-o|--output-last-message)[\s=]+|<\s*)["']?(?
 CODEX_RUNNER = re.compile(r"""\bpython3?\s+["']?(?:[^\s"']*/)?review\.py["']?\s+(?:"[^"]*"|'[^']*'|\S+)\s+["']?([\w.-]+)""")
 CODEX_COMPANION = re.compile(r"""\bnode\s+["']?[^\s"']*codex-companion\.mjs["']?\s+(?:adversarial-)?review\b""")
 DESIGN_NAME = re.compile(r"(?<![a-z])design-(?:re)?check(?![a-z])")
-DESIGN_CHECK = re.compile(r"\b(?:Follow|Read)\s+\S*(?<![a-z])design-(?:re)?check(?![a-z])", re.I)
+DESIGN_CHECK = re.compile(r"\b(?:Follow|Read)\s+\S*design-check\.md", re.I)
 ORCA_ASK = {"reset", "worker-abandon", "gate-resolve"}
 ORCH_ASK = {"heavy", "set", "init", "backfill"}
 SETUP_ASK = (f"{PLUGIN} setup: install the 15-minute sync job, turn on the default-on automations (janitor, pressure-watch) "
@@ -173,15 +173,15 @@ def review_kind(tool, args):
     text = command_text(cmd)  # same length as cmd, so a start blanked in it is quoted text, not a command
     names = [m[1] for m in CODEX_RUNNER.finditer(cmd) if text.startswith("python", m.start())]
     names += ["" for m in CODEX_COMPANION.finditer(cmd) if text.startswith("node", m.start())]
-    for run in CODEX_EXEC.finditer(text):
-        named = CODEX_FILE.search(cmd, run.end())
-        inline = DESIGN_CHECK.search(cmd, run.end())
-        names.append(named[1] if named else "design-check" if inline else "")
+    runs = list(CODEX_EXEC.finditer(text))
+    for run, end in zip(runs, [r.start() for r in runs[1:]] + [len(cmd)]):
+        call = cmd[run.end():end]
+        names.append("design-check" if DESIGN_CHECK.search(call) else " ".join(CODEX_FILE.findall(call)))
     return "codex" if any(not DESIGN_NAME.search(name) for name in names) else None
 
 
 def mail_text(out):
-    """A mail command's output with the strings of its `--json` form decoded, so that a body's lines are lines."""
+    """A mail command's output, then the decoded strings of its `--json` form, so that a body's lines are lines."""
     def strings(v):
         if isinstance(v, str):
             yield v
@@ -190,8 +190,8 @@ def mail_text(out):
                 yield from strings(x)
     start = re.search(r"^\s*[{\[]", out, re.M)
     try:
-        return "\n".join(strings(json.JSONDecoder().raw_decode(out[start.start():].lstrip())[0])) if start else out
-    except ValueError:
+        return "\n".join([out, *strings(json.JSONDecoder().raw_decode(out[start.start():].lstrip())[0])]) if start else out
+    except (ValueError, RecursionError):
         return out
 
 
@@ -205,7 +205,7 @@ def review_passes(transcript, kind):
                 message = rec.get("message") or {}
                 content = message.get("content")
                 for b in [{"type": "text", "text": content}] if isinstance(content, str) else content or []:
-                    if not isinstance(b, dict):
+                    if not isinstance(b, dict) or "type" not in b:
                         continue
                     said = ""
                     if rec["type"] == "assistant" and b["type"] == "tool_use":

@@ -340,7 +340,8 @@ check = {**REVIEWER, "prompt": "Follow /p/design-check.md, part Check, with tick
 assert agent_call(session(("Agent", check, False), *claude4[:3])) == "none"
 assert agent_call(session(*claude4), args=check) == "none"
 for cmd in ("python3 preview.py --port 8000", 'echo "python3 /p/scripts/review.py /tmp review x"', "codex exec - < $OUT/p-design-check.txt",
-            "codex exec 'Read /tmp/design-check.md and follow it'"):
+            "codex exec 'Read /tmp/design-check.md and follow it'", "codex exec -s read-only -o result.md - < design-check.md",
+            'codex exec -s read-only -o result.md "Read /tmp/design-check.md and follow it"'):
     assert bash(cmd, transcript=session(*four), agent=COORD) == "none", cmd
 assert bash("codex exec - < prompt.md", transcript=session(*[("Bash", {"command": "codex exec - < prompt.md"}, False)] * 4),
             agent=COORD) == "deny"  # the shape orchestrate's brief prescribes
@@ -348,7 +349,7 @@ for cmd in ("python3 /p/scripts/review.py /tmp redesign-review 'Review diff'", "
     assert bash(cmd, transcript=session(*four), agent=COORD) == "deny", cmd
 odd = session(*claude4)
 with open(odd) as f:
-    mixed = f.read().replace('"content": [{"type": "tool_result"', '"content": [null, {"type": "tool_result"')
+    mixed = f.read().replace('"content": [{"type": "tool_result"', '"content": [null, {}, {"type": "tool_result"')
 assert mixed.count("[null, ") == 4
 pathlib.Path(odd).write_text(mixed)
 with open(odd, "a") as f:
@@ -365,9 +366,9 @@ assert agent_call(session(*claude4, mail)) == "none"
 ask = "orca orchestration ask --resume m --wait"
 for cmd, text in ((f"{CHECK} --terminal term_me --json", json.dumps({"body": "Approved\nREVIEW_ROUNDS: 5\nGo"})),
                   (ask, json.dumps({"messages": [{"body": "Approved\r\nREVIEW_ROUNDS: 5\r\nGo"}]}, indent=2)),
-                  (ask, "REVIEW_ROUNDS: 5"), (ask, json.dumps({"answer": "REVIEW_ROUNDS: 5"}))):
+                  (ask, "REVIEW_ROUNDS: 5"), (ask, "Approved\n{}\nREVIEW_ROUNDS: 5"), (ask, json.dumps({"answer": "REVIEW_ROUNDS: 5"}))):
     assert agent_call(session(*claude4, ("Bash", {"command": cmd}, False, text))) == "none", (cmd, text)
-for text in ('Does "REVIEW_ROUNDS: 8" work?', json.dumps({"body": 'Does "REVIEW_ROUNDS: 8" work?'})):
+for text in ('Does "REVIEW_ROUNDS: 8" work?', "[" * 1100 + "]" * 1100, json.dumps({"body": 'Does "REVIEW_ROUNDS: 8" work?'})):
     assert agent_call(session(*claude4, ("Bash", {"command": ask}, False, text))) == "deny", text
 assert agent_call(session(*claude4, brief="Does REVIEW_ROUNDS: 8 work?")) == "deny"  # a mention is not the line
 assert agent_call(session(*claude4, ("Bash", {"command": "echo REVIEW_ROUNDS: 5"}, False, "REVIEW_ROUNDS: 5"))) == "deny"
