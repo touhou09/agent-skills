@@ -26,7 +26,7 @@ call's completion notice already wakes them, and `Monitor` runs a real until-loo
 
 Deny: an `agent-skills:coordinator` session starting a model review past the round cap (deliver-ticket SKILL.md §3): 0
 rounds by default, so the first one is refused; exactly n with a `REVIEW_ROUNDS: <n>` line in the brief or in mail the
-session reads. Rounds are counted in its transcript for each reviewer kind, the `reviewer` agent and Codex. Prose
+session reads. Rounds are counted in its transcript for each reviewer kind: Claude (the `reviewer` agent and the review skills) and Codex. Prose
 alone did not hold the cap: tickets ran up to 19 rounds. Design checks and failed calls do not count; a run that hides its failure
 (`…; echo $?`) does.
 
@@ -83,6 +83,7 @@ SLEEP_SOURCE = "(agent-skills hooks/guard.py)"
 SLEEP_LOOP = re.compile(r"(?:^|[;&|(\s])(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+(\$|\d+)")
 ROUNDS_MARK = "[gate:review-rounds]"
 REVIEW_ROUNDS = 0
+REVIEW_SKILLS = {"code-review", "review", "security-review", "adversarial-review"}
 ROUNDS_LINE = re.compile(r"^[ \t]*REVIEW_ROUNDS:[ \t]*(\d+)[ \t]*\r?$", re.M)
 LEAD_MAIL = re.compile(r"\borca\s+orchestration\s+(?:check|ask)\b")
 # The three ways a Codex review starts. The first two name their result or prompt file, which tells a design check
@@ -167,6 +168,11 @@ def review_kind(tool, args):
     if tool == "Agent":
         reviewer = str(args.get("subagent_type") or "").removeprefix(f"{PLUGIN}:") == "reviewer"
         return "claude" if reviewer and not DESIGN_CHECK.search(str(args.get("prompt") or "")) else None
+    if tool == "Skill":
+        plugin, _, name = str(args.get("skill") or "").rpartition(":")
+        if name in REVIEW_SKILLS:
+            return "codex" if plugin == "codex" else "claude"
+        return None
     cmd = str(args.get("command") or "") if tool == "Bash" else ""
     if "codex" not in cmd and "review.py" not in cmd:
         return None

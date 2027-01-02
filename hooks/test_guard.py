@@ -333,6 +333,16 @@ for cap in (1, 3):  # exactly cap rounds
     brief = f"REVIEW_ROUNDS: {cap}"
     assert agent_call(session(*claude4[:cap - 1], brief=brief)) == "none", cap
     assert agent_call(session(*claude4[:cap], brief=brief)) == "deny", cap
+# A review skill is a review round too, of the kind that runs it.
+for skill, kind in (("code-review", "claude"), ("code-review:code-review", "claude"), ("review", "claude"),
+                    ("security-review", "claude"), ("codex:review", "codex"), ("codex:adversarial-review", "codex")):
+    call = {"skill": skill}
+    past = codex(0) if kind == "codex" else claude4[0]
+    for calls, brief, want in (((), "x", "deny"), ((), "REVIEW_ROUNDS: 1", "none"), ((past,), "REVIEW_ROUNDS: 1", "deny"),
+                               ((("Skill", call, False),), "REVIEW_ROUNDS: 1", "deny")):
+        assert run("Skill", call, "term_me", session(*calls, brief=brief), COORD) == want, (skill, calls, brief)
+for skill in ("agent-skills:ui-review", "agent-skills:blast-radius", "ponytail:ponytail-review"):
+    assert run("Skill", {"skill": skill}, "term_me", session(), COORD) != "deny", skill
 # The two reviewers of one round are two kinds; two of one kind in one message are one round.
 assert agent_call(session(*four, brief=three)) == "none"
 pairs = [("Agent", REVIEWER, False, "ok", f"m{i // 2}") for i in range(6)]
