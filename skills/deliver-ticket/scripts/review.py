@@ -39,7 +39,7 @@ BARE = re.compile(rf"^(?:(?!\s*[-+]\s|[^\w\n]*PASS[^\w\n]*:)[^\w\n]*(?=PASS)|\W*
 
 def judge(text):
     """(verdict, findings per severity) of a review's text."""
-    # Totals and the verdict are read without emphasis and code marks; a label needs them, "**High** text" ends there.
+    # Totals and the verdict are read without emphasis and code marks; a label may need them: "**High** text" ends there.
     lines = text.splitlines()
     plain = [re.sub(r"[*`]+|__", "", re.sub(r"^(\s*)\*(?=\s)", r"\1-", line)) for line in lines]  # a "*" bullet stays one
     counts, totals = {"p1": 0, "p2": 0, "p3": 0}, {}
@@ -49,8 +49,8 @@ def judge(text):
                 level = LEVELS[word.lower()]
                 totals[level] = max(totals.get(level, 0), int(n) if n.isdigit() else 0)
             continue
-        m = LABEL.search(line)
-        if m and not NONE.fullmatch(line[m.end():]):
+        m = LABEL.search(line) or LABEL.search(bare)  # bare: marks inside the brackets, "[**P1**]"
+        if m and not NONE.fullmatch(m.string[m.end():]):
             counts[LEVELS[(m[1] or m[2] or m[3]).lower()]] += 1
     counts = {k: max(n, totals.get(k, 0)) for k, n in counts.items()}  # totals repeat the findings listed
     plain = "\n".join(plain)

@@ -157,6 +157,8 @@ for text, verdict, counts in (
         ("- **Critical** Missing authorization\nPASS", "CHANGES_REQUESTED", (1, 0, 0)),
         ("- **Should** Fix error handling", "CHANGES_REQUESTED", (0, 1, 0)),
         ("- __Critical__ a\n- `High` b\n- *must* c\n- _blocker_ d\n- __P1__ e\n- **[P1]** f\nHigh: g", "CHANGES_REQUESTED", (7, 0, 0)),
+        ("- [**P1**] bug\nPASS", "CHANGES_REQUESTED", (1, 0, 0)), ("- [`P2`] bug", "CHANGES_REQUESTED", (0, 1, 0)),
+        ("- [**P1**] none\n- [`P2`]: 0 findings\nPASS", "PASS", (0, 0, 0)),
         ("**Severity:** High\n__Severity__: __medium__", "CHANGES_REQUESTED", (1, 1, 0)),
         ("high_load must not fail\n__P1__: 0, __P2__: none\nPASS", "PASS", (0, 0, 0)),
         ("PASS\n- **High** a\n**", "CHANGES_REQUESTED", (1, 0, 0)),  # a line of marks only
