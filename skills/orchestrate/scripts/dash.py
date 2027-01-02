@@ -372,7 +372,8 @@ def shape_pr(raw, events, known, prev=None):
     failed, pending, _ = prog.ci_summary(rollup)
     reviews = [r for r in raw.get("reviews") or [] if r.get("state") != "PENDING"]
     rounds = len({(r.get("commit") or {}).get("oid") or r.get("submittedAt") for r in reviews})
-    verdicts = sum(1 for e in events if e["ev"] == "verdict" and e.get("pr") == raw["number"])
+    verdicts = sum(1 for e in events if e["ev"] == "verdict" and e.get("pr") == raw["number"]
+                   and e.get("source") != "ci-verified")  # tests, not a review
     if "statusCheckRollup" in raw:
         ci = "none" if not rollup else "fail" if failed else "pending" if pending else "pass"
     else:
@@ -646,30 +647,24 @@ def scan_transcript(path, entry, since):
     Claude Code writes one row per content block, each repeating the message's usage, so rows are
     folded by message.id: the last row of a message counts once, when the next message starts.
     """
-    size = path.stat().st_size
-    if size < entry.get("offset", 0):
-        entry = {}
-    entry.setdefault("offset", 0)
-    entry.setdefault("committed", {})
-    if entry["offset"] and "motion" not in entry:  # a cache written before motion existed: read the tail once
-        with path.open("rb") as f:
-            f.seek(max(0, entry["offset"] - 262144))
-            for line in f.read(entry["offset"] - f.tell()).splitlines()[1:]:
-                try:
-                    row = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(row, dict) and row.get("timestamp"):
-                    entry["motion"] = step_motion(entry.get("motion") or {}, row)
-        entry.setdefault("motion", None)
     with path.open("rb") as f:
+        st = os.fstat(f.fileno())
+        now = {"dev": st.st_dev, "ino": st.st_ino, "since": since}
+        # Counted from another file, from other content or for another start time: read it all again. A cache written
+        # before these keys existed is too. ponytail: a rewrite in place that also grew looks like an append.
+        if any(entry.get(k) != v for k, v in now.items()) or st.st_size < entry["size"] or (
+                st.st_size == entry["size"] and st.st_mtime_ns != entry["mtime_ns"]):
+            entry = {"offset": 0, "committed": {}}
+        entry.update(now, size=st.st_size, mtime_ns=st.st_mtime_ns)
         f.seek(entry["offset"])
-        chunk = f.read(size - entry["offset"])
+        chunk = f.read(st.st_size - entry["offset"])
     end = chunk.rfind(b"\n") + 1  # a half-written last line waits for the next scan
     for line in chunk[:end].splitlines():
         try:
             row = json.loads(line)
         except ValueError:
+            continue
+        if not isinstance(row, dict):
             continue
         if row.get("timestamp"):
             entry["motion"] = step_motion(entry.get("motion") or {}, row)
@@ -699,14 +694,17 @@ def collect_usage(dash, workers, cfg):
             continue
         sums, motion = {}, None
         start = iso(prog.parse_ts(w["since"]) - dt.timedelta(minutes=5)) if w.get("since") else ""
-        for f in sorted(d.glob("*.jsonl")):
+        for f in sorted(d.rglob("*.jsonl")):
+            own = f.parent == d  # else a subagent's: its tokens count, its steps are not the worker's own
+            if not (own or "subagents" in f.relative_to(d).parts) or f.is_symlink() or not f.is_file():
+                continue
             try:
                 files[str(f)] = scan_transcript(f, files.get(str(f), {}), since)
             except OSError:
                 continue
             e = files[str(f)]
             sums = _add(_add(sums, e["committed"]), e.get("pending") or {})
-            m = e.get("motion") or {}
+            m = (e.get("motion") or {}) if own else {}
             # The session written to last is the live one; one older than this dispatch belongs to an earlier
             # worker of a reused worktree.
             if m.get("since", "") > (motion or {}).get("since", "") and m["since"] >= start:

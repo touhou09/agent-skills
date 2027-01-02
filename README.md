@@ -25,7 +25,7 @@ Subtitles: [English (.srt)](docs/video/agent-skills-explainer-en.srt). The video
 
 ## What you get
 
-- **One ticket, start to finish.** `deliver-ticket` plans, writes tests, gets a review from someone other than the author, opens the PR, waits for CI, merges, and closes the ticket with evidence for each acceptance criterion.
+- **One ticket, start to finish.** `deliver-ticket` plans, writes tests, has a high-risk change reviewed once by someone other than the author, opens the PR, waits for CI, merges, and closes the ticket with evidence for each acceptance criterion.
 - **A project on many workers.** `orchestrate` gives each Orca worker one ticket and keeps a program ledger. PRs merge only through the `orch land` gate or a merge you approve, and PRs that touch shared files merge one at a time.
 - **A place to watch.** `brief` reports what is in progress, waiting on others, waiting on you, and on hold. The `orch-dash` dashboard shows open decisions, permission prompts and an inbox.
 - **Refusals stay refused.** An action denied by a permission prompt, the auto-mode classifier, a hook or a person is reported, never retried in another form.

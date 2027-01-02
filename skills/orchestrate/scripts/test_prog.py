@@ -1056,13 +1056,13 @@ print("prog.py stacks: all pass")
 real_view, real_pid = prog.pr_view, prog.patch_id
 prog.pr_view, prog.patch_id = (lambda repo, n: {"headRefOid": "h1"}), (lambda repo, n: "p1")
 for bad in ("self-review", "claude-code-review", "verifier:", "verifier:self", "review: self ", "verifier: IMPLEMENTER ", "live:", "verifier",
-            "review:", "review:implementer"):
+            "review:", "review:implementer", "ci-verified:", "ci"):
     try:
         prog.cmd_verdict(["gt", "--pr", "1", "--sha", "h1", "--source", bad])
         raise AssertionError(f"verdict accepted --source {bad}")
     except SystemExit as e:
         assert "--source is" in str(e), e
-for good in ("independent-review", "subagent-review", "review:person", "verifier:claude-opus", "verifier:local", "live:checkout"):
+for good in ("ci-verified", "independent-review", "subagent-review", "review:person", "verifier:claude-opus", "verifier:local", "live:checkout"):
     with contextlib.redirect_stdout(io.StringIO()):
         prog.cmd_verdict(["gt", "--pr", "1", "--sha", "h1", "--source", good])
     assert prog.Program("gt").events()[-1]["source"] == good

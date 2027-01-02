@@ -124,11 +124,13 @@ TIMEBOX     Rough cap on working time. Time spent waiting for the answer to an `
             count, and a cap that runs out during that wait keeps the wait. Otherwise, when it
             runs out, report partial findings with --outcome failed and stop.
 LAND        Load `deliver-ticket` with the Skill tool before the first edit: the PROGRAM line
-            does not load it. Its review loop and round cap (§3) apply unless this brief
-            sets another with a `REVIEW_ROUNDS: <n>` line.
-            After review, record the verdict on the reviewed head: orch verdict <slug> --pr <N>
-            --sha <head> --source <independent-review, review:<reviewer>, verifier:<reviewer>,
-            or live:<feature>; never the implementer>. When this brief has you wait for the
+            does not load it. No model review runs by default (§3). For a high-risk unit (its
+            references/independent-review.md) the brief's writer adds the line `REVIEW_ROUNDS: 1`
+            here, alone on its line; `REVIEW_ROUNDS: <n>` allows exactly n rounds.
+            With the tests and CI green, or after the round, record the verdict on that head:
+            orch verdict <slug> --pr <N> --sha <head> --source <ci-verified when no round was
+            due; else independent-review, review:<reviewer>, verifier:<reviewer> or
+            live:<feature>; never the implementer>. When this brief has you wait for the
             lead's OK before landing, record the verdict and run `orch land` only after
             that OK names the same head. Then the one-minute self-check: `git diff --name-only <CI base>..origin/main`; if any
             of it touches a contract or test premise this PR relies on, merge main in and let CI

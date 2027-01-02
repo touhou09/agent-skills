@@ -150,8 +150,8 @@ skills-sync close-setup "<result.worktree.path>"
 - A brief that sends to a `term_…` handle, in any line, is refused (exit 2): the handle dies with
   its terminal, so a report sent after a restart is refused (`terminal_not_found`), and until then
   it is only stored. Write `orca orchestration send --to run:<your run id>`.
-- `skills-sync card` writes the brief's `/goal` line and its PROGRAM, APPROVED, lead and CLOSE or
-  KEEP rows into `--prompt` itself. Never pass `--prompt "$(cat <brief>)"`: the guard hook reads
+- `skills-sync card` writes the brief's `/goal` line and its PROGRAM, APPROVED, lead, CLOSE or
+  KEEP rows and its `REVIEW_ROUNDS: <n>` line into `--prompt` itself. Never pass `--prompt "$(cat <brief>)"`: the guard hook reads
   only the command text and refuses it. A nonzero exit is a failing check, not a refusal: before you
   run it again, read [references/card-details.md](references/card-details.md) "What `skills-sync card`
   writes, and its exit codes", since a launch Orca could not confirm may have started, and never pass

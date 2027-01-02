@@ -4,7 +4,7 @@
 
 설정 기본값 변경과 기존 데이터 보존 방법은 [설정 전환 안내](configuration-migration.md)를 따른다. 노트·원장·개인 폴더는 명시 설정이 필요하고, 성과 보고 기본 시간대는 UTC다.
 
-작은 변경도 작성자 외 리뷰가 필요하다. 사소한 변경은 약 20줄 이하이며 auth·crypto·migration·concurrency·CI·공개 계약 변경이 없고 테스트가 있어야 한다. 문서 명령은 격리된 fixture에서 그대로 실행하며, 실행하지 못한 예는 NOT VERIFIED로 남긴다. 기존 검증 도구의 오류는 보고·수정하고 수용 기준을 직접 검증한다. 재사용할 verify 스킬 생성은 범위 내에서 유용할 때 선택하며, 검증 자체는 생략하지 않는다.
+일반 PR은 모델 리뷰 없이 린트·CI·테스트를 근거로 삼고, 고위험 PR만 작성자 외 리뷰를 1회 거친다. 사소한 변경은 약 20줄 이하이며 고위험 경로·auth·crypto·migration·concurrency·CI·공개 계약 변경이 없고 테스트가 있어야 한다. 문서 명령은 격리된 fixture에서 그대로 실행하며, 실행하지 못한 예는 NOT VERIFIED로 남긴다. 기존 검증 도구의 오류는 보고·수정하고 수용 기준을 직접 검증한다. 재사용할 verify 스킬 생성은 범위 내에서 유용할 때 선택하며, 검증 자체는 생략하지 않는다.
 
 ## 흐름
 
@@ -62,9 +62,9 @@ PR 을 맡는 스킬과 머지 주체:
     - 버그 수정(재현 → 원인 이분 탐색 → 실패 테스트 → 같은 화면에서 확인), 리팩터링(고정 → 목표 모양 → 빼고 나서 더하기 → 호출부 옮기고 옛 API 삭제 → 동등성 증명), 기존 수정 검증의 절차는 `references/evidence.md`에 있다.
   - **리뷰:**
     - 리뷰 전에 `prune-comments`로 diff의 주석을 정리한다.
-    - 사소한 diff도 작성자 아닌 리뷰어(서브에이전트 `/code-review`)를 거친다.
-    - 변경 규모에 맞는 독립 리뷰를 하고 검토한 SHA·근거·남은 한계를 기록한다. 절차는 `references/independent-review.md`에 있다.
-    - 발견 사항은 Act on / Consider / Noted / Dismissed로 나눈다. Act on이 없어질 때까지 최대 3라운드 반복하고, 남은 Consider는 PR 본문에 적는다.
+    - 일반 PR은 모델 리뷰를 하지 않는다(기본 0회). 같은 head의 린트·CI·테스트가 근거이고, 판정은 `ci-verified`로 적는다.
+    - 고위험 PR(개인정보, 안전 필터, 마이그레이션, 공개 계약, OS·UI 자동화)은 `REVIEW_ROUNDS: 1` 줄이 있을 때 작성자 아닌 리뷰어가 정확히 1회 본다. 재리뷰는 없다. 0회로 옮기는 조건, 되돌리는 기준, 병합 후 7일 관찰은 `references/independent-review.md`에 있다.
+    - 발견 사항은 Act on / Consider / Noted / Dismissed로 나눈다. Act on은 재현 테스트와 수정, 또는 소유자 결정으로 닫고, 남은 Consider는 PR 본문에 적는다.
   - **커밋:** 작게, 이야기가 되는 순서로 커밋한다. 버그는 실패 테스트가 수정보다 먼저, 리팩터링은 삭제가 새 모양보다 먼저다.
   - **올리기 전:** 테스트 스위트와 E2E를 모두 돌린다. 백엔드는 CLI·curl로, UI는 브라우저 자동화로 확인하고, 무거운 실행은 `orch heavy`로 돌린다.
   - **PR 본문:** 브리핑이지 실험 노트가 아니다. 왜 / 범위 / 트레이드오프 / 영향 범위 / 검증 순서로 쓰고 검증 절은 빠뜨리지 않는다. squash 본문은 40줄 안팎, 제목은 Conventional Commits, 글은 `write-plainly`를 따른다. Linear 티켓은 `Closes #n` 대신 `orca linear attach`로 PR을 붙인다. 절별 규칙과 stack 절차는 `references/pull-request.md`.
@@ -75,7 +75,7 @@ PR 을 맡는 스킬과 머지 주체:
     - 프로그램 안: `orch land`로만 머지하고, human-gate면 READY에서 멈춘다.
     - 단독 카드: 사용자가 보류하지 않았으면 스스로 squash 머지한다.
     - 완료 댓글을 남긴 뒤 같은 턴에 `handoff-ticket`으로 넘어간다.
-- **동봉:** `scripts/sticky-comment.sh`(PR 테스트 결과 댓글을 하나로 유지). 본문에는 무엇을 배포할지 가르는 규칙만 두고, 절차는 references로 나눴다. `evidence.md`(버그·리팩터링·기존 수정 절차), `independent-review.md`(독립 리뷰 근거와 실패 처리), `pull-request.md`(PR 본문 절과 stack), `review-loop.md`(PR을 연 뒤 ready까지의 루프, 남이 머지할 때 지켜보기), `review-bot-triage.md`(리뷰 스레드를 fix / dismiss / ask로 나누는 기준. 독립 리뷰어, CodeRabbit, Copilot, 사람 리뷰에 쓴다).
+- **동봉:** `scripts/sticky-comment.sh`(PR 테스트 결과 댓글을 하나로 유지). 본문에는 무엇을 배포할지 가르는 규칙만 두고, 절차는 references로 나눴다. `evidence.md`(버그·리팩터링·기존 수정 절차), `invariants.md`(상태·순서·계약 변경의 TDD·불변식·동시성 체크리스트), `independent-review.md`(리뷰 횟수 정책, 독립 리뷰 근거와 실패 처리), `pull-request.md`(PR 본문 절과 stack), `review-loop.md`(PR을 연 뒤 ready까지의 루프, 남이 머지할 때 지켜보기), `review-bot-triage.md`(리뷰 스레드를 fix / dismiss / ask로 나누는 기준. 독립 리뷰어, CodeRabbit, Copilot, 사람 리뷰에 쓴다).
 - **관계:** `architect`, `how`, `why`, `tdd`, `prune-comments`, `interrogate`의 판정 틀, `write-plainly`, `blast-radius`, `write-ticket`, `use-tracker`, `use-notes`, `orchestrate`(`orch land`, `orch heavy`), `handoff-ticket`.
 
 ### ui-review
@@ -421,7 +421,7 @@ PR 을 맡는 스킬과 머지 주체:
 | `set` | 노트가 바뀌면 정책·ceiling·기한·predicate·독점 경로를 맞춘다 |
 | `status` | predicate 진척, main 상태, in-flight/상한, 다음 행동. STALE, LANDED-BUT-OPEN, STALLED, SPARE, LEDGER GAP 줄 |
 | `record` | 원장 이벤트 기록(spawned, parked, admitted, main_green/red, predicate_verified 등). 스택 아래층 커밋의 main_green/red는 거부한다: main CI는 맨 위층 커밋에서 한 번만 돈다 |
-| `verdict` | 검토한 head의 판정. `independent-review`, `subagent-review`, `review:<reviewer>`, `verifier:<reviewer>`, `live:<feature>`를 쓴다. 기존 원장의 source는 수정 없이 읽는다. |
+| `verdict` | 확인한 head의 판정. 모델 리뷰가 없는 PR은 `ci-verified`, `ci-verified`는 head가 바뀌면 무효다. 리뷰한 PR은 `independent-review`, `subagent-review`, `review:<reviewer>`, `verifier:<reviewer>`, `live:<feature>`를 쓴다. 기존 원장의 source는 수정 없이 읽는다. |
 | `gate` | human-gate용 결정 gate를 연다 |
 | `dep` | 착지 순서 의존 기록 |
 | `queue` | 착지 순서와 PR마다 멈춘 이유 |
@@ -481,7 +481,7 @@ PR 을 맡는 스킬과 머지 주체:
 | 허용 | `orch <명령>`. 임의 명령을 실행하는 `heavy`, 머지 정책을 바꿀 수 있는 `set`·`init`, 원장을 다시 쓰는 `backfill`은 제외 |
 | 거부 | 다른 터미널의 Orca 메일함을 읽는 `check`/`inbox --terminal <남의 handle>`. 같은 명령 안에서 `$ORCA_TERMINAL_HANDLE`을 다시 바인딩하는 경우도 포함 |
 | 거부 | `run_in_background` 없이 5초 이상 sleep으로 폴링하는 루프(`until`/`while`/`for … do … sleep N`). 배경 호출은 끝나면 알림으로 세션을 깨우므로 그 출력 파일을 폴링하지 않는다. 조건을 지켜봐야 하면 `Monitor` |
-| 거부 | `agent-skills:coordinator` 세션이 상한을 넘겨 시작하는 리뷰. 상한은 3회와 마지막 수정만 보는 1회이고, `reviewer` 에이전트와 Codex를 따로 센다. 설계 점검과 실패한 호출은 세지 않는다. 브리프나 리드의 메일에 `REVIEW_ROUNDS: <n>`만 적은 줄이 있으면 상한은 n회와 마지막 수정만 보는 1회가 된다 |
+| 거부 | `agent-skills:coordinator` 세션이 상한을 넘겨 시작하는 리뷰. 상한은 기본 0회라서 첫 리뷰부터 거부하고, Claude(`reviewer` 에이전트와 리뷰 스킬)와 Codex를 따로 센다. 설계 점검과 실패한 호출은 세지 않는다. 브리프나 리드의 메일에 `REVIEW_ROUNDS: <n>`만 적은 줄이 있으면 정확히 n회까지 허용한다. 고위험 PR은 `REVIEW_ROUNDS: 1`을 쓴다 |
 | 묻기 | `python3 <체크아웃 절대 경로>/scripts/setup.py --actions-only [--orca-run]`. Claude 설정은 쓰지 않고 동기화 작업·정기 자동화를 켜는 단계라, auto mode에서도 사람에게 권한 창을 띄운다 |
 
 허용은 셸 연산자, 리다이렉션, 치환, 변수가 없는 단일 명령에만 준다. 변수는 `$ORCA_TERMINAL_HANDLE` 하나만 예외다. 명령 이름 바로 뒤에 하위 명령이 와야 하고, 플래그가 먼저 오면 판정하지 않는다. 판정하지 않은 호출은 평소 권한 흐름(auto mode 분류기, 사용자의 규칙)을 탄다.

@@ -2,7 +2,7 @@
 
 Run: python3 test_dash.py
 """
-import http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, urllib.request, urllib.error
+import datetime as dt, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, urllib.request, urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import dash, dash_demo
@@ -67,6 +67,8 @@ assert s["next"].startswith("unstick first: 1 PR"), s["next"]  # same rule as `p
 prs = {p["number"]: p for p in st["prs"]}
 assert (prs[207]["ci"], prs[207]["verdict"], prs[207]["review_rounds"], prs[207]["ticket"]) == ("pass", "pass", 3, "ACME-106")
 assert (prs[208]["ci"], prs[208]["verdict"]) == ("pending", "none")
+seen = [{"ev": "verdict", "pr": 900, "source": x, "result": "pass"} for x in ("ci-verified", "ci-verified", "independent-review")]
+assert [dash.shape_pr({"number": 900}, seen[:n], {})["review_rounds"] for n in (2, 3)] == [0, 1], "tests are no review round"
 assert "ACME-090" not in {i["id"] for i in st["issues"]}, "issues the program never touched stay out"
 assert st["landing"]["main"]["holder"]["pr"] == 207 and [q["pr"] for q in st["landing"]["main"]["queue"]] == [208]
 assert len(st["series"]) > 10 and st["series"][-1]["done"] == 6, "backfilled from ledger and tracker timestamps"
@@ -118,6 +120,64 @@ with tr.open("a") as f:
         f.write(json.dumps({"type": "assistant", "timestamp": dash.iso(dash.utcnow()),
                             "message": {"id": "msg_new", "usage": extra}}) + "\n")
 assert dash.collect(A, sources=("orca",))["usage"]["total"]["total"] == tok + 100
+# Subagent transcripts, nested ones too, count for the worker and the program. They never say what the worker itself
+# does, and files outside subagents/, links and odd rows add nothing.
+before = dash.collect(A, sources=("orca",))
+w_before = next(w for w in before["workers"] if w["ticket"] == "ACME-107")
+row = lambda mid: json.dumps({"type": "assistant", "timestamp": dash.iso(dash.utcnow() + dt.timedelta(seconds=5)),
+                              "message": {"id": mid, "stop_reason": "end_turn", "usage": extra}}) + "\n"
+for rel, text in (("subagents/agent-1.jsonl", row("sub_1") * 2), ("subagents/nested/agent-2.jsonl", '[1]\n"x"\n' + row("sub_2")),
+                  ("session/subagents/agent-3.jsonl", row("sub_3")), ("session/tool-results/copy.jsonl", row("copied"))):
+    (tr.parent / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tr.parent / rel).write_text(text)
+(tr.parent / "subagents" / "link.jsonl").symlink_to(tr)
+(tr.parent / "subagents" / "gone.jsonl").symlink_to(tr.parent / "missing")
+(tr.parent / "subagents" / "dir.jsonl").mkdir()
+for _ in range(2):  # the second scan reads from the cache
+    after = dash.collect(A, sources=("orca",))
+    w_after = next(w for w in after["workers"] if w["dispatch"] == w_before["dispatch"])
+    assert after["usage"]["total"]["total"] == tok + 400, after["usage"]["total"]
+    assert w_after["tokens"]["total"] == w_before["tokens"]["total"] + 300, w_after["tokens"]
+    assert w_after["motion"] == w_before["motion"], w_after["motion"]
+shutil.rmtree(tr.parent / "subagents")
+shutil.rmtree(tr.parent / "session")
+
+# The cache holds for one file as it was: a replaced or rewritten file, or a new start time, is read again from 0.
+use = lambda n, ts="2026-01-02T00:00:00Z": json.dumps({"type": "assistant", "timestamp": ts,
+                                                       "message": {"id": "m", "usage": {"input_tokens": n}}}) + "\n"
+def scan(entry, since=""):
+    entry = json.loads(json.dumps(dash.scan_transcript(log, entry, since)))  # as it comes back from the cache file
+    return entry, sum(dash._add(entry["committed"], entry.get("pending") or {}).values())
+log = root / "scan.jsonl"
+log.write_text(use(1))
+e, n = scan({})
+assert n == 1 and scan(e)[1] == 1
+(root / "scan.new").write_text(use(9))
+os.utime(root / "scan.new", ns=(log.stat().st_atime_ns, log.stat().st_mtime_ns))  # only the inode tells them apart
+os.replace(root / "scan.new", log)
+e, n = scan(e)
+assert n == 9, n
+ino = log.stat().st_ino
+log.write_text(use(5))  # same file, same size
+os.utime(log, ns=(0, e["mtime_ns"] + 1))
+assert log.stat().st_ino == ino
+e, n = scan(e)
+assert n == 5, n
+log.write_text(use(5) + '{"half')  # an unfinished last line, then a rewrite of the same size that leaves one too
+e, n = scan(e)
+log.write_text(use(7) + '{"half')
+os.utime(log, ns=(0, e["mtime_ns"] + 1))
+e, n = scan(e)
+assert n == 7, n
+log.write_text(use(3, "2026-01-01T00:00:00Z") + use(4).replace('"m"', '"m2"'))
+e, n = scan({}, "2026-01-02")
+assert n == 4, n
+e, n = scan(e, "2026-01-01")
+assert n == 7, n
+assert scan(e, "2026-01-02")[1] == 4
+with log.open("a") as f:
+    f.write(use(2).replace('"m"', '"m3"'))
+assert scan(e, "2026-01-01")[1] == 9  # an append still adds to what was counted
 
 # A failing source records an error and keeps what was there; its timestamp stays at the last success.
 st = dash.collect(B)

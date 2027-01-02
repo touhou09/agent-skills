@@ -11,7 +11,7 @@ description: "Deliver a ticket end-to-end: PR, review, verify, merge, and releas
 [references/stepwise.md](references/stepwise.md); its design is the plan. Read it,
 `references/independent-review.md` and the ticket in one call (a ticket ID: look it up first). This session coordinates; fresh `implementer` sessions open code with `python3 ${CLAUDE_SKILL_DIR}/scripts/show.py`
 and read references under `${CLAUDE_SKILL_DIR}/references/`. A trivial ticket takes the short path:
-no design step, this session or one `implementer` builds it, one independent review (§3).
+no design step, this session or one `implementer` builds it (trivial: about 20 changed lines or fewer, no high-risk path (§3), auth, crypto, concurrency or CI change, and a test that covers it).
 
 **Planning is not a checkpoint: do not enter plan mode and do not wait for approval.** The
 ticket, or the `/goal` that opened the card, is the approval for exactly what it says. On the
@@ -39,7 +39,8 @@ one; starting by hand, create one first. The ticket carries the what and the imp
 hints; how you get there is your call. One invariant: **no commit of non-trivial logic without a runnable
 test** written alongside the change and actually run. A bug fix starts from a test that reproduces
 the failure and fails before the fix — watch it fail, then make it pass (`tdd`,
-[Fix Root Causes](../principles/references/principle-fix-root-causes.md)).
+[Fix Root Causes](../principles/references/principle-fix-root-causes.md)). State, ordering and contract changes follow the
+checklist in [references/invariants.md](references/invariants.md).
 
 **Evidence decides what ships.** Every shipped line traces to runtime evidence. A change that
 "might help" is a hypothesis; when the evidence refutes it, revert what it motivated. A bug fix
@@ -58,37 +59,31 @@ report: [references/findings.md](references/findings.md).
 
 Run `prune-comments` over the diff first, so reviewers read only the comments that stay.
 
-Then review by scope, not by vendor:
+Model review is off by default: **0 rounds** on an ordinary PR. Lint, CI and the tests of the change (unit,
+contract, concurrency) at the exact head are the evidence, recorded as `ci-verified`. A missing test is
+written, never replaced by a review.
 
-- `/code-review` — the working diff, before a PR exists
-- `/review` — once a PR exists
-- `/security-review` — the diff touches auth, crypto, or untrusted input
-- `blast-radius` (or `interrogate` for an adversarial pass) — the diff touches auth, migrations,
-  concurrency or a public contract; run it before final review
+A **high-risk** PR gets **exactly one** independent round, with no re-review, from a reviewer other than its author:
+it touches personal data, a safety filter, a migration, a public contract, or code that drives the OS or a UI on
+the user's behalf; a path you cannot place counts as high-risk. The brief, the lead's mail or the user opens it with the line
+`REVIEW_ROUNDS: 1` (`REVIEW_ROUNDS: <n>` for exactly n). In a coordinator session `hooks/guard.py` refuses any round past
+the line, so ask for a missing one before the build ends. Which paths, how an area moves to 0
+rounds and when it goes back: [references/independent-review.md](references/independent-review.md).
+
+A round runs by scope, not by vendor: `/code-review` (the working diff), `/review` (an open PR),
+`/security-review` (auth, crypto or untrusted input); two in one round start in one message. Two checks are no model review round and stay:
+
+- `blast-radius` — the diff touches auth, migrations, concurrency or a public contract; run it before the PR is ready
 - `ui-review` — the diff changes what people see
 
 Write in the PR body which of these the diff triggered and what ran; a triggered one you skipped
-gets its reason there. A general review alone
-does not stand in for a triggered row. Fold each review report's findings in and go on in the same
-turn; a turn that ends on a review report stalls the ticket with no one waiting.
+gets its reason there. Fold each report's findings in and go on in the same turn; a turn that ends
+on a review report stalls the ticket with no one waiting.
 
-Every change needs a reviewer other than its author; the author's own reading is never the
-verdict. **Trivial** means all of these: about 20 changed lines or fewer, no auth, crypto,
-migration, concurrency, CI or public-contract change, and a test that covers it. A trivial
-change may use a focused independent review of the diff and relevant tests (record
-`subagent-review` when that is the source). Non-trivial changes need the full independent
-review evidence contract. Follow [references/independent-review.md](references/independent-review.md) for the evidence
-contract and unavailable-review handling.
-
-Sort every finding the way `interrogate`'s `references/lead-judgment.md` does — Act on,
-Consider, Noted, Dismissed — and re-run until a pass comes back with no Act-on finding. **Three rounds is the cap**
-unless the ticket or the program's standing orders set another; a demand that every reviewer
-pass does not. In a coordinator session `hooks/guard.py` refuses a review past it, until the brief
-or the lead's mail has the line `REVIEW_ROUNDS: <n>`. The cap bounds rounds, never
-fixes: an Act-on finding from the last round is still fixed, and one more pass reviews only
-those fixes. Past the cap, Consider items go into a
-"남은 검토" checklist in the PR body, each with its one-line reason, and become tickets only
-when they are reproduced defects (§2).
+Sort every finding the way `interrogate`'s `references/lead-judgment.md` does — Act on, Consider,
+Noted, Dismissed. An Act-on finding closes with a test that reproduces it and the fix, or with the
+owner's decision; never with another round. Consider items go into a "남은 검토" checklist in the PR body,
+each with its one-line reason, and become tickets only when they are reproduced defects (§2).
 
 ## 4. Commit
 

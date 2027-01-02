@@ -1,11 +1,11 @@
-<!-- translated-from: 9ba3714bec305e615579b828a0719f3304f785ea -->
+<!-- translated-from: 9aef9eb9a3e198f7d4a02acfe6f14b9323ecbe59 -->
 # Skill catalog
 
 This page covers the 32 skills (`skills/*/SKILL.md`), 3 commands (`orch`, `orch-dash`, `skills-sync`), and 7 hooks that the `agent-skills` plugin ships. The model invokes a skill on its own when the situation described in its description comes up. To invoke a skill directly, use `/agent-skills:<name>`; plain `/<name>` also works when no other plugin uses the same name. The exception is `brief`: a bare `/brief` does not reach this plugin skill, so call it as `/agent-skills:brief` ([brief](#brief)).
 
 Follow the [configuration migration guide](configuration-migration.md) for changed defaults and preservation of existing data. Notes, ledgers and personal folders require explicit configuration; report time defaults to UTC.
 
-Even small changes need a reviewer other than the author. Trivial means about 20 lines or fewer, no auth, crypto, migration, concurrency, CI or public-contract changes, and a covering test. Run documented commands unchanged in isolated fixtures; mark unexecuted examples NOT VERIFIED. Report and repair stale verification tools and prove acceptance criteria directly. Creating a reusable verify skill is optional when useful within scope; verification itself is mandatory.
+An ordinary PR rests on lint, CI and tests with no model review; only a high-risk PR gets one round from a reviewer other than the author. Trivial means about 20 lines or fewer, no high-risk path, auth, crypto, migration, concurrency, CI or public-contract changes, and a covering test. Run documented commands unchanged in isolated fixtures; mark unexecuted examples NOT VERIFIED. Report and repair stale verification tools and prove acceptance criteria directly. Creating a reusable verify skill is optional when useful within scope; verification itself is mandatory.
 
 ## Flow
 
@@ -65,9 +65,9 @@ Which skill owns a PR, and who merges it:
     - The procedures for bug fixes (reproduce → bisect the cause → failing test → confirm on the same screen), refactors (pin → target shape → subtract before adding → move callers and delete the old API → prove equivalence), and verifying an existing fix are in `references/evidence.md`.
   - **Review:**
     - Before review, `prune-comments` cleans up the comments in the diff.
-    - Even a trivial diff goes through a reviewer who isn't the author (the `/code-review` subagent).
-    - Use an independent review suited to the change; record the reviewed SHA, evidence and limits. See `references/independent-review.md`.
-    - Findings are sorted into Act on / Consider / Noted / Dismissed. It repeats for up to 3 rounds until no Act on is left, and any remaining Consider items go in the PR body.
+    - An ordinary PR gets no model review (0 rounds by default). Lint, CI and tests at the same head are the evidence, and the verdict is recorded as `ci-verified`.
+    - A high-risk PR (personal data, safety filters, migrations, public contracts, OS or UI automation) gets exactly one round from a reviewer who isn't the author, opened by a `REVIEW_ROUNDS: 1` line, with no re-review. When an area moves to 0 rounds, when it goes back, and the 7-day watch after a merge are in `references/independent-review.md`.
+    - Findings are sorted into Act on / Consider / Noted / Dismissed. An Act on closes with a reproducing test and its fix, or with the owner's decision; any remaining Consider items go in the PR body.
   - **Commits:** Small, in an order that tells the story. For a bug the failing test comes before the fix; for a refactor the deletion comes before the new shape.
   - **Before pushing:** Runs the whole test suite and E2E. Backends are checked with the CLI or curl and UIs with browser automation, and heavy runs go through `orch heavy`.
   - **PR body:** A briefing, not a lab notebook. It's written as Why / Scope / Trade-offs / Impact / Verification, and the verification section is never skipped. Squash bodies run about 40 lines, titles follow Conventional Commits, and the prose follows `write-plainly`. For Linear tickets the PR is attached with `orca linear attach` instead of `Closes #n`. Per-section rules and the stack procedure are in `references/pull-request.md`.
@@ -78,7 +78,7 @@ Which skill owns a PR, and who merges it:
     - Inside a program: merges only through `orch land`, and stops at READY under human-gate.
     - Standalone card: squash-merges on its own unless the user put it on hold.
     - After leaving the completion comment, it moves on to `handoff-ticket` in the same turn.
-- **Bundled:** `scripts/sticky-comment.sh` (keeps PR test results in a single comment). The skill body keeps only the rules that decide what ships; procedures are split into references: `evidence.md` (bug, refactor and existing-fix procedures), `independent-review.md` (independent review procedures), `pull-request.md` (PR body sections and stacks), `review-loop.md` (the loop from opening the PR to ready, and watching when someone else merges), `review-bot-triage.md` (how to sort review threads into fix / dismiss / ask; used for CodeRabbit, Copilot and human reviews).
+- **Bundled:** `scripts/sticky-comment.sh` (keeps PR test results in a single comment). The skill body keeps only the rules that decide what ships; procedures are split into references: `evidence.md` (bug, refactor and existing-fix procedures), `invariants.md` (the TDD, invariant and concurrency checklist for state, ordering and contract changes), `independent-review.md` (how many review rounds run, and independent review procedures), `pull-request.md` (PR body sections and stacks), `review-loop.md` (the loop from opening the PR to ready, and watching when someone else merges), `review-bot-triage.md` (how to sort review threads into fix / dismiss / ask; used for CodeRabbit, Copilot and human reviews).
 - **Related:** `architect`, `how`, `why`, `tdd`, `prune-comments`, the verdict framework from `interrogate`, `write-plainly`, `blast-radius`, `write-ticket`, `use-tracker`, `use-notes`, `orchestrate` (`orch land`, `orch heavy`), `handoff-ticket`.
 
 ### ui-review
@@ -403,7 +403,7 @@ Program state lives in `~/.claude/programs/<slug>/`: `program.json`, the append-
 | `set` | When the note changes, brings policy, ceiling, deadline, predicate and exclusive paths in line |
 | `status` | Predicate progress, main status, in-flight/cap, next action. STALE, LANDED-BUT-OPEN, STALLED, SPARE and LEDGER GAP lines |
 | `record` | Records ledger events (spawned, parked, admitted, main_green/red, predicate_verified, and so on). Rejects main_green/red for a commit in a lower stack layer, because main CI runs only once, on the top layer's commit |
-| `verdict` | Records a reviewed-head verdict using `independent-review`, `subagent-review`, `review:<reviewer>`, `verifier:<reviewer>` or `live:<feature>`. Historical ledger sources remain readable unchanged. |
+| `verdict` | Records the verdict on the checked head: `ci-verified` for a PR with no model review (void once the head changes), else `independent-review`, `subagent-review`, `review:<reviewer>`, `verifier:<reviewer>` or `live:<feature>`. Historical ledger sources remain readable unchanged. |
 | `gate` | Opens a decision gate for human-gate |
 | `dep` | Records a landing-order dependency |
 | `queue` | Landing order, and why each PR is stuck |
@@ -463,7 +463,7 @@ Program state lives in `~/.claude/programs/<slug>/`: `program.json`, the append-
 | Allow | `orch <command>`, except `heavy` (runs arbitrary commands), `set` and `init` (can change the merge policy), and `backfill` (rewrites the ledger) |
 | Deny | `check`/`inbox --terminal <someone else's handle>`, which reads another terminal's Orca mailbox, including when the same command rebinds `$ORCA_TERMINAL_HANDLE` |
 | Deny | A loop that polls with a sleep of 5 seconds or more without `run_in_background` (`until`/`while`/`for … do … sleep N`). A background call wakes the session with a notification when it ends, so its output file is not polled. To watch a condition, use `Monitor` |
-| Deny | A review that an `agent-skills:coordinator` session starts past the cap: three rounds and one pass over the last fixes, counted separately for the `reviewer` agent and Codex. Design checks and failed calls do not count. A line with only `REVIEW_ROUNDS: <n>` in the brief or the lead's mail makes the cap n rounds and that one pass |
+| Deny | A review that an `agent-skills:coordinator` session starts past the cap. The cap is 0 rounds by default, so the first review is refused; rounds are counted separately for Claude (the `reviewer` agent and the review skills) and Codex. Design checks and failed calls do not count. A line with only `REVIEW_ROUNDS: <n>` in the brief or the lead's mail allows exactly n rounds; a high-risk PR uses `REVIEW_ROUNDS: 1` |
 | Ask | `python3 <absolute checkout path>/scripts/setup.py --actions-only [--orca-run]`. This step writes no Claude settings but turns on the sync job and scheduled automations, so it shows the human a permission dialog even in auto mode |
 
 Allow is given only to a single command with no shell operators, redirections, substitutions or variables. The one variable allowed is `$ORCA_TERMINAL_HANDLE`. The subcommand must come right after the command name; if a flag comes first, no decision is made. Calls without a decision go through the normal permission flow (the auto mode classifier and the user's own rules).

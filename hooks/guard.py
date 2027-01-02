@@ -24,10 +24,10 @@ Deny: a foreground Bash call that polls with a sleep loop (`until/while/for …;
 variable). Workers kept one running for up to ten minutes over a background call's output file; the
 call's completion notice already wakes them, and `Monitor` runs a real until-loop.
 
-Deny: an `agent-skills:coordinator` session starting one more review after the round cap (deliver-ticket SKILL.md §3):
-three rounds and one pass over the last fixes, counted in its transcript for each reviewer kind, the `reviewer` agent
-and Codex. Prose alone did not hold it: tickets ran up to 19 rounds. A `REVIEW_ROUNDS: <n>` line in the brief or in
-mail the session reads sets another cap. Design checks and failed calls do not count; a run that hides its failure
+Deny: an `agent-skills:coordinator` session starting a model review past the round cap (deliver-ticket SKILL.md §3): 0
+rounds by default, so the first one is refused; exactly n with a `REVIEW_ROUNDS: <n>` line in the brief or in mail the
+session reads. Rounds are counted in its transcript for each reviewer kind: Claude (the `reviewer` agent and the review skills) and Codex. Prose
+alone did not hold the cap: tickets ran up to 19 rounds. Design checks and failed calls do not count; a run that hides its failure
 (`…; echo $?`) does.
 
 Allow, so workers never stall on a prompt hours after they loaded a skill:
@@ -82,7 +82,8 @@ SLEEP_MARK = "[gate:sleep-loop]"
 SLEEP_SOURCE = "(agent-skills hooks/guard.py)"
 SLEEP_LOOP = re.compile(r"(?:^|[;&|(\s])(?:until|while|for)\b[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+(\$|\d+)")
 ROUNDS_MARK = "[gate:review-rounds]"
-REVIEW_ROUNDS = 3
+REVIEW_ROUNDS = 0
+REVIEW_SKILLS = {"code-review", "review", "security-review", "adversarial-review"}
 ROUNDS_LINE = re.compile(r"^[ \t]*REVIEW_ROUNDS:[ \t]*(\d+)[ \t]*\r?$", re.M)
 LEAD_MAIL = re.compile(r"\borca\s+orchestration\s+(?:check|ask)\b")
 # The three ways a Codex review starts. The first two name their result or prompt file, which tells a design check
@@ -167,6 +168,11 @@ def review_kind(tool, args):
     if tool == "Agent":
         reviewer = str(args.get("subagent_type") or "").removeprefix(f"{PLUGIN}:") == "reviewer"
         return "claude" if reviewer and not DESIGN_CHECK.search(str(args.get("prompt") or "")) else None
+    if tool == "Skill":
+        plugin, _, name = str(args.get("skill") or "").rpartition(":")
+        if name in REVIEW_SKILLS:
+            return "codex" if plugin == "codex" else "claude"
+        return None
     cmd = str(args.get("command") or "") if tool == "Bash" else ""
     if "codex" not in cmd and "review.py" not in cmd:
         return None
@@ -237,14 +243,16 @@ def over_review_cap(tool, args, agent, transcript):
         passes, cap = review_passes(transcript, kind)
     except OSError:
         return None
-    if passes <= cap:  # the cap's rounds, and one pass over the last round's fixes
+    if passes < cap:
         return None
-    return (f"{ROUNDS_MARK} (agent-skills hooks/guard.py) {passes} {kind} review passes ran on this ticket; the cap is {cap} "
-            "rounds and one pass over the last fixes (deliver-ticket SKILL.md §3). Start no other review by any route. "
-            "Ask your lead, or the user when there is none, and end the turn: give each open Act-on finding with its severity, whether it repeats an "
-            "earlier one, and your choice of splitting the ticket, redesigning that part, or landing with the finding "
-            "as a follow-up. Report commits after the last pass as NOT VERIFIED by review, never as PASS. "
-            "The answer allows more rounds only with a line `REVIEW_ROUNDS: <n>` on its own, n the rounds in all.")
+    return (f"{ROUNDS_MARK} (agent-skills hooks/guard.py) {passes} {kind} review rounds ran on this ticket; the cap is {cap} "
+            "(deliver-ticket SKILL.md §3): 0 rounds by default; high-risk paths allow `REVIEW_ROUNDS: 1` without re-review; "
+            "override via `REVIEW_ROUNDS: <n>`. Start no other review by any route. "
+            "At 0 rounds, tests and CI at the head are the evidence: go on with `ci-verified`. Close a finding of a round that "
+            "ran with a reproducing test or the owner's decision, and report commits after that round as NOT VERIFIED by "
+            "review, never as PASS. If a high-risk path has no round, or an Act-on finding cannot be closed that way, ask your "
+            "lead, or the user when there is none, and end the turn. The answer allows more rounds only with a line "
+            "`REVIEW_ROUNDS: <n>` on its own, n the rounds in all.")
 
 
 def command_text(cmd):

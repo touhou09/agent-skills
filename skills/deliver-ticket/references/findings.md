@@ -20,6 +20,10 @@ it, and never end a turn on "말씀 주시면 티켓으로 만들겠습니다":
 - Inside a program (the brief has a `PROGRAM:` line), file nothing: put each finding with
   your proposed class in the `worker_done` body, and the lead classifies and files.
 
+**Review findings.** A reviewer reports every P1, P2 and P3 and each safety exception; what blocks is a separate question
+(`independent-review.md`). In a review that a brief gave several rounds, from round 3 on every P2 and P3 is LATER without
+further sorting; a P1 or a safety exception (personal data exposed, data lost, an act run without approval) still blocks.
+
 Report "N/M 완료 조건 충족" for the parent when there is one, name every ticket you filed with
 the exit item it serves, and list the LATER and DROP lines. The user's review happens on the
 ticket and the deferred list, not in chat.
