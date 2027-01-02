@@ -25,8 +25,8 @@ WORDS = "|".join(LEVELS)
 # ponytail: one label a line, so a finding that repeats its severity on a second line counts twice, and a "## P1"
 # heading over a list counts once. Ask the reviewer for JSON if these counts ever decide anything.
 LABEL = re.compile(rf"""\[({WORDS})\]                           # [P1] anywhere in the line
-    |^[\s>#*|\-\d.)]*(?:severity\W+)?[*`(]*(?:(p[0-3])\b   # or a line that opens with P1
-    |({WORDS})(?:[*`):|]|\s+[-\u2013\u2014]\s|\s*$))""", re.I | re.X)  # or with a word closed like a label: "must:"
+    |^[\s>#*|\-\d.)]*(?:[*_]*severity[\W_]+)?[*_`(]*(?:(p[0-3])(?:\b|_+(?!\w))   # or a line that opens with P1
+    |({WORDS})(?:[*`):|]|_+(?!\w)|\s+[-\u2013\u2014]\s|\s*$))""", re.I | re.X)  # or with a word closed like a label: "must:"
 NONE = re.compile(r"[\W_]*(?:(?:findings?|issues?)\W*)?(?:0|none|no)(?:\s+(?:findings?|issues?))?\W*", re.I)  # "P1: 0"
 # A line of totals only, "P1: 0, P2: 2": not a finding itself.
 TOTAL = rf"\b({WORDS})\b\W*(\d+|none|no)\b(?:\s+(?:findings?|issues?)\b)?"
@@ -39,12 +39,13 @@ BARE = re.compile(rf"^(?:(?!\s*[-+]\s|[^\w\n]*PASS[^\w\n]*:)[^\w\n]*(?=PASS)|\W*
 
 def judge(text):
     """(verdict, findings per severity) of a review's text."""
-    text = re.sub(r"^(\s*)\*(?=\s)", r"\1-", text, flags=re.M)  # a "*" bullet stays a bullet
-    text = re.sub(r"[*`]+|__", "", text)  # emphasis and code marks say nothing here
+    # Totals and the verdict are read without emphasis and code marks; a label needs them, "**High** text" ends there.
+    lines = text.splitlines()
+    plain = [re.sub(r"[*`]+|__", "", re.sub(r"^(\s*)\*(?=\s)", r"\1-", line)) for line in lines]  # a "*" bullet stays one
     counts, totals = {"p1": 0, "p2": 0, "p3": 0}, {}
-    for line in text.splitlines():
-        if TOTALS.fullmatch(line):
-            for word, n in re.findall(TOTAL, line, re.I):
+    for line, bare in zip(lines, plain):
+        if TOTALS.fullmatch(bare):
+            for word, n in re.findall(TOTAL, bare, re.I):
                 level = LEVELS[word.lower()]
                 totals[level] = max(totals.get(level, 0), int(n) if n.isdigit() else 0)
             continue
@@ -52,7 +53,8 @@ def judge(text):
         if m and not NONE.fullmatch(line[m.end():]):
             counts[LEVELS[(m[1] or m[2] or m[3]).lower()]] += 1
     counts = {k: max(n, totals.get(k, 0)) for k, n in counts.items()}  # totals repeat the findings listed
-    said = set(LABELLED.findall(text) or BARE.findall(text))
+    plain = "\n".join(plain)
+    said = set(LABELLED.findall(plain) or BARE.findall(plain))
     if counts["p1"] or said - {"PASS"}:
         return "CHANGES_REQUESTED", counts
     if said:

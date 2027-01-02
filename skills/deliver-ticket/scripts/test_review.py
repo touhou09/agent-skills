@@ -153,6 +153,13 @@ for text, verdict, counts in (
         ("- PASS\n- [P2] a", "CHANGES_REQUESTED", (0, 1, 0)), ("PASS. Nothing blocks.\n- [P2] a", "PASS", (0, 1, 0)),
         ("**Verdict: PASS**\n- [P2] a", "PASS", (0, 1, 0)),
         ("**PASS**: unit tests\n[P2] bug", "CHANGES_REQUESTED", (0, 1, 0)), ("  PASS: unit tests\n[P2] bug", "CHANGES_REQUESTED", (0, 1, 0)),
+        ("- **High** Authentication bypass", "CHANGES_REQUESTED", (1, 0, 0)),  # the emphasis is what closes the label
+        ("- **Critical** Missing authorization\nPASS", "CHANGES_REQUESTED", (1, 0, 0)),
+        ("- **Should** Fix error handling", "CHANGES_REQUESTED", (0, 1, 0)),
+        ("- __Critical__ a\n- `High` b\n- *must* c\n- _blocker_ d\n- __P1__ e\n- **[P1]** f\nHigh: g", "CHANGES_REQUESTED", (7, 0, 0)),
+        ("**Severity:** High\n__Severity__: __medium__", "CHANGES_REQUESTED", (1, 1, 0)),
+        ("high_load must not fail\n__P1__: 0, __P2__: none\nPASS", "PASS", (0, 0, 0)),
+        ("PASS\n- **High** a\n**", "CHANGES_REQUESTED", (1, 0, 0)),  # a line of marks only
         ("* **PASS**\n[P2] bug", "CHANGES_REQUESTED", (0, 1, 0)), ("`PASS`: lint\n__PASS__: tests\n[P2] bug", "CHANGES_REQUESTED", (0, 1, 0)),
         ("PASS\nP1: 0, P2: 0", "PASS", (0, 0, 0)), ("**PASS**\n**P1**: 0 | **P2**: none | **P3**: 0 findings", "PASS", (0, 0, 0)),
         ("PASS\nP1: 0, P2: 1\n- [P2] a", "PASS", (0, 1, 0)), ("P1: 0, P2: 2", "CHANGES_REQUESTED", (0, 2, 0)),
