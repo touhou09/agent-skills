@@ -21,7 +21,7 @@ This design replaced three that failed:
 **Normal lane** (most PRs). `land` merges as soon as all of these hold at the current head:
 
 - a passing verdict whose patch-id matches the PR now, and for `ci-verified` the head too
-- CI completed and green, with every workflow run at the head finished. No checks yet counts as pending (so a repo with no workflows never lands here; Frame in `SKILL.md` names its replacement lane), and so does a rollup that holds only a bot's status or the first jobs of a run (jobs behind `needs` appear later). A green check is not proof, so read the logs of the runs it prints.
+- CI completed and green, with every workflow run at the head finished. No checks yet counts as pending (so a repo with no workflows never lands here; Frame in `SKILL.md` names its replacement lane), and so does a rollup that holds only a bot's status or the first jobs of a run (jobs behind `needs` appear later). For `ci-verified` at least one check must have succeeded; all skipped or neutral does not land. A green check is not proof, so read the logs of the runs it prints.
 - no conflict, not a draft
 - its dependencies landed
 - main is not red

@@ -255,6 +255,19 @@ for source, want in (("independent-review", 0), ("ci-verified", 3)):
     code, out = prog(env, "land", "t", "--pr", "6")
     assert code == want and ("ci-verified is for" in out) == (want == 3), (source, out)
 
+# `ci-verified` rests on the checks alone, so one of them must have run and passed. A review's verdict lands as before.
+for source, concls, ok in (("ci-verified", ["SKIPPED"], False), ("ci-verified", ["SKIPPED", "NEUTRAL"], False),
+                           ("ci-verified", ["SKIPPED", "SUCCESS"], True), ("independent-review", ["SKIPPED"], True)):
+    p = pr(6)
+    p["statusCheckRollup"] = [dict(p["statusCheckRollup"][0], name=f"c{i}", conclusion=c) for i, c in enumerate(concls)]
+    d, env = setup({"6": p})
+    verdict(d, 6, "T-6", source=source, sha="h6")
+    code, out = prog(env, "land-check", "t", "--pr", "6")
+    assert code == (0 if ok else 1) and ("no check succeeded" in out) == (not ok), (source, concls, out)
+    code, out = prog(env, "land", "t", "--pr", "6")
+    assert code == (0 if ok else 3) and ("no check succeeded" in out) == (not ok), (source, concls, out)
+    assert json.loads((d / "state.json").read_text())["prs"]["6"]["state"] == ("MERGED" if ok else "OPEN")
+
 # 5. A stack lands from its top in one merge-async; the bottom yields to it.
 d, env = setup({"7": pr(7, stacked=True), "8": pr(8, base="b7", stacked=True)}, stacks=[[7, 8]])
 verdict(d, 7, "T-7"); verdict(d, 8, "T-8")

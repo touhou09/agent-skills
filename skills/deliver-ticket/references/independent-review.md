@@ -12,9 +12,13 @@ High-risk is decided by path, not by a model's opinion: personal data boundaries
 migrations, public contracts, and code that drives the OS or a UI on the user's behalf. A path nobody has classed is
 high-risk. The repository's own list, when it has one, wins.
 
-`ci-verified` needs real evidence: the tests of the change ran at this head, and their output is in the sticky comment. In a
-repository without CI, the full local run there takes its place. A skipped or missing check is not `ci-verified`. No one
-records it for a high-risk PR that still owes its round.
+`ci-verified` needs real evidence: the tests of the change ran at this head, and their output is in the sticky comment. A skipped
+or missing check is not evidence: `orch land` takes a `ci-verified` PR only when at least one GitHub check at the head succeeded.
+No one records it for a high-risk PR that still owes its round.
+
+A local run does not replace CI for `orch land`. With no GitHub check at the head it reads CI as not reported yet and keeps
+waiting, whatever the verdict says. A repository without CI needs its own way to merge: add a check that runs the tests, or a plain
+merge the human approved with the full local run in the sticky comment as its evidence.
 
 **One round, no re-review.** A defect the round finds closes with a test that fails without the fix, or with the
 owner's decision. The fix is not reviewed again; its test is the evidence. The same reading twice is not a test.

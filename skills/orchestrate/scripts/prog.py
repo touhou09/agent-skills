@@ -1053,6 +1053,15 @@ def ci_summary(rollup):
     return failed, pending, sorted(runs)
 
 
+def unproven(verdict, rollup):
+    """Why finished, unfailed checks are still no evidence, else None. `ci-verified` rests on them alone, so one must have
+    run and passed: SKIPPED and NEUTRAL ran nothing. A review's verdict is its own evidence."""
+    if verdict.get("source") == "ci-verified" and not any(
+            "SUCCESS" == (c.get("conclusion") or c.get("state") or "").upper() for c in rollup or []):
+        return "ci-verified, but no check succeeded at the head (all skipped or neutral)"
+    return None
+
+
 def runs_unfinished(repo, sha):
     """Workflow runs at `sha` that have not finished. The check rollup alone is not enough: a bot's status
     (a review app) can be its only entry before Actions starts, and a job behind `needs` has no check until
@@ -1728,6 +1737,9 @@ def merge_unit(p, pr, unit, klass, events, onto=None, stacked=False):
             return 2, f"#{n} moved since the order was read; land again"
         if unfinished := runs_unfinished(repo, v["headRefOid"]):
             return 2, f"yield: CI has not finished at #{n}'s head ({', '.join(unfinished[:3])}); land again"
+        if why := unproven(states.get(n, {}).get("verdict") or {}, v["statusCheckRollup"]):
+            note_attempt(p, events, pr, "blocked", [f"#{n}: {why}"])
+            return 3, f"act: #{n}: {why}: get a check that runs the tests to pass, then land again"
     head = v["headRefOid"]
     use_async = stacked or len(unit) > 1
     if not use_async:
@@ -1993,6 +2005,8 @@ def cmd_land_check(argv):
     failed, pending, runs = ci_summary(v["statusCheckRollup"])
     if not failed and not pending:
         pending = runs_unfinished(repo, v["headRefOid"])
+        if why := unproven(verdict or {}, v["statusCheckRollup"]):
+            problems.append(why)
     if failed:
         problems.append("CI failed: " + ", ".join(failed))
     if pending:
