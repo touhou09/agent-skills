@@ -5,7 +5,8 @@ Prints `result: <path>` and the findings (exit 0), or INCONCLUSIVE and the log t
 stdin is closed (codex exec hangs on an open one); the out-dir is resolved because
 `codex exec -o` fails with 'Not a directory' through a symlink; each call takes a fresh
 <name>-<n> so it never prints an earlier result. Each run also appends one line to <out-dir>/reviews.jsonl
-(round, reviewed head, verdict, findings per severity); exit_code is codex's own, null when codex never ran.
+(round, head, verdict, findings per severity). `head` is this checkout's and `dirty` its uncommitted changes, so run it in
+the checkout under review; exit_code is codex's own, null when codex never ran.
 """
 import json
 import os
@@ -24,7 +25,9 @@ LABEL = re.compile(rf"""\[({WORDS})\]                           # [P1] anywhere 
     |^[\s>#*|\-\d.)]*(?:severity\W+)?[*`(]*(?:(p[0-3])\b   # or a line that opens with P1
     |({WORDS})(?:[*`):|]|\s+[-\u2013\u2014]\s|\s*$))""", re.I | re.X)  # or with a word closed like a label: "must:"
 NONE = re.compile(r"[\W_]*(?:(?:findings?|issues?)\W*)?(?:0|none|no)(?:\s+(?:findings?|issues?))?\W*", re.I)  # "P1: 0"
-VERDICT = re.compile(r"^\W*(?:(?i:verdict)\W+)?(PASS|CHANGES[_ ]REQUESTED)(?:\W*$|\W*[.:,(\u2013\u2014-])", re.M)
+# The review's own verdict: a labelled one, or a line that opens with it. "- PASS: unit tests" is one check's result.
+VERDICT = re.compile(r"""^(?:\W*(?i:verdict)\W+|(?!\s*[-*+]\s|PASS\W*:)[^\w\n]*(?=PASS)|\W*(?=CHANGES))
+    (PASS|CHANGES[_ ]REQUESTED)(?:\W*$|\W*[.:,(\u2013\u2014-])""", re.M | re.X)
 
 
 def judge(text):
@@ -42,18 +45,18 @@ def judge(text):
     return "CHANGES_REQUESTED" if counts["p2"] else "UNKNOWN", counts
 
 
-def git_head():
+def git(*args):
     try:
-        p = subprocess.run(["git", "rev-parse", "HEAD"], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        p = subprocess.run(["git", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True)
     except OSError:
         return None
     return p.stdout.strip() if p.returncode == 0 else None
 
 
-def log_run(out, n, name, head, rc, text, result):
+def log_run(out, n, name, tree, rc, text, result):
     """One reviews.jsonl line; `text` is None for an inconclusive run. A failed write never costs the review."""
     verdict, counts = judge(text or "")
-    row = {"timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "round": n, "name": name, "head": head,
+    row = {"timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "round": n, "name": name, **tree,
            "exit_code": rc, "status": "inconclusive" if text is None else "ok", "verdict": verdict, "counts": counts,
            "result": str(result)}
     try:
@@ -79,18 +82,19 @@ def main(out_dir: str, name: str, prompt: str) -> int:
         except FileExistsError:
             n += 1
     result = out / f"{name}-{n}.md"
-    head = git_head()  # before the run: a commit made meanwhile was not reviewed
+    # Before the run: a commit made meanwhile was not reviewed.
+    tree = {"head": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
     with log:
         try:
             rc = subprocess.run(["codex", "exec", "-s", "read-only", "-o", str(result), "--", prompt],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
-        except FileNotFoundError:
-            log_run(out, n, name, head, None, None, result)
-            print(f"INCONCLUSIVE: codex not found on PATH; log {log.name}")
+        except OSError as e:  # missing, or not executable
+            log_run(out, n, name, tree, None, None, result)
+            print(f"INCONCLUSIVE: codex did not start ({e.strerror}); log {log.name}")
             return 1
     text = result.read_text() if result.exists() else ""
     ok = rc == 0 and bool(text.strip())
-    log_run(out, n, name, head, rc, text if ok else None, result)
+    log_run(out, n, name, tree, rc, text if ok else None, result)
     if ok:
         print(f"result: {result}\n{text}", end="")
         return 0

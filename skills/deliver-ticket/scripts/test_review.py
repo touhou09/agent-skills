@@ -73,7 +73,7 @@ assert [r["round"] for r in rows] == [1, 2, 3, 4, 6, 7], rows  # one line a run;
 assert [r["status"] for r in rows] == ["ok", "ok"] + ["inconclusive"] * 4, rows
 assert [r["exit_code"] for r in rows] == [0, 0, 0, 1, 0, None], rows  # codex's own code; None: it never ran
 for r in rows:
-    assert list(r) == ["timestamp", "round", "name", "head", "exit_code", "status", "verdict", "counts", "result"], r
+    assert list(r) == ["timestamp", "round", "name", "head", "dirty", "exit_code", "status", "verdict", "counts", "result"], r
     assert r["name"] == "rev" and r["head"] is None and r["verdict"] == "UNKNOWN" and r["counts"] == {"p1": 0, "p2": 0, "p3": 0}, r
     assert r["result"] == f"{real}/rev-{r['round']}.md" and r["timestamp"].endswith("Z"), r
 
@@ -85,6 +85,18 @@ head = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=Tr
 code, out = review("- [P1] a.py:3 wrong\n- [P2] b")
 last = json.loads((tmp / "real" / "reviews.jsonl").read_text().splitlines()[-1])
 assert code == 0 and last["head"] == head and last["verdict"] == "CHANGES_REQUESTED" and last["counts"] == {"p1": 1, "p2": 1, "p3": 0}, last
+assert last["dirty"] is False, last
+(tmp / "cwd" / "a").write_text("1")
+subprocess.run(git + ["add", "a"], check=True)
+review("PASS")
+assert json.loads((tmp / "real" / "reviews.jsonl").read_text().splitlines()[-1])["dirty"] is True  # head alone is not what it read
+(tmp / "cwd" / "a").unlink()
+(tmp / "noexec").mkdir()
+(tmp / "noexec" / "codex").write_text("x")  # on PATH, not executable
+code, out = review("x", path=str(tmp / "noexec"))
+last = json.loads((tmp / "real" / "reviews.jsonl").read_text().splitlines()[-1])
+assert code == 1 and out.startswith("INCONCLUSIVE") and "Traceback" not in out, out
+assert (last["exit_code"], last["status"]) == (None, "inconclusive"), last
 (tmp / "blocked").mkdir()
 (tmp / "blocked" / "reviews.jsonl").mkdir()
 code, out = review("PASS", out_dir=str(tmp / "blocked"))
@@ -105,6 +117,9 @@ for text, verdict, counts in (
         ("CHANGES_REQUESTED", "CHANGES_REQUESTED", (0, 0, 0)), ("Verdict: CHANGES REQUESTED", "CHANGES_REQUESTED", (0, 0, 0)),
         ("You should pass the low value.\nHigh load must not fail.", "UNKNOWN", (0, 0, 0)),
         ("The tests pass.", "UNKNOWN", (0, 0, 0)), ("Not PASS", "UNKNOWN", (0, 0, 0)), ("", "UNKNOWN", (0, 0, 0)),
+        ("- PASS: unit tests\n- [P2] a", "CHANGES_REQUESTED", (0, 1, 0)), ("PASS: unit tests\n- [P2] a", "CHANGES_REQUESTED", (0, 1, 0)),
+        ("- PASS\n- [P2] a", "CHANGES_REQUESTED", (0, 1, 0)), ("PASS. Nothing blocks.\n- [P2] a", "PASS", (0, 1, 0)),
+        ("**Verdict: PASS**\n- [P2] a", "PASS", (0, 1, 0)),
         ("P1: 0\nP2: none\nP3 - 0 findings\nPASS", "PASS", (0, 0, 0))):
     assert review_py.judge(text) == (verdict, dict(zip(("p1", "p2", "p3"), counts))), (text, review_py.judge(text))
 assert not list((tmp / "cwd").iterdir()) and not (tmp / "missing").exists()

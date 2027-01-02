@@ -45,7 +45,8 @@ landing (an exception to the `orchestrate` brief.md cleanup); each prompt gives 
    implementer that finds the design wrong stops; correct design.md and recheck once (step 2)
    before more code. The last build step also runs `prune-comments` over the branch diff,
    commits, then runs the full check.
-4. **Review.** Only when `REVIEW_ROUNDS: <n>` opened a round (SKILL.md §3); else go to step 5. Add each refused finding with its reason to
+4. **Review.** Only when `REVIEW_ROUNDS: <n>` opened a round (SKILL.md §3). Without the line an ordinary PR goes to
+   step 5; a high-risk one, also one that became high-risk while it was built, asks the lead or the user and ends the turn. Add each refused finding with its reason to
    design.md "Decisions after the check"; each later review prompt adds only: "Facts:
    <design.md path>, Decisions after the check and Left for later; repeat one only on new evidence
    against its reason." One new implementer gets each Act-on finding's text, each

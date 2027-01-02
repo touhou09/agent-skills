@@ -71,7 +71,7 @@ the line, so ask for a missing one before the build ends. Which paths, how an ar
 rounds and when it goes back: [references/independent-review.md](references/independent-review.md).
 
 A round runs by scope, not by vendor: `/code-review` (the working diff), `/review` (an open PR),
-`/security-review` (auth, crypto or untrusted input). Two checks are no model review round and stay:
+`/security-review` (auth, crypto or untrusted input); two in one round start in one message. Two checks are no model review round and stay:
 
 - `blast-radius` — the diff touches auth, migrations, concurrency or a public contract; run it before the PR is ready
 - `ui-review` — the diff changes what people see
