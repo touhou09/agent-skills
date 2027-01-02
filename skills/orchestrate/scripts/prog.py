@@ -51,7 +51,7 @@ Usage: orch <command> <slug> [options]
                                      failed CI run of its branch a line there naming the run id
                                      and what resolved it. Exit 0
                                      landed, 2 yield (nothing to do yet), 3 act (fix, update or
-                                     re-review now), 1 refused
+                                     needs its checks again), 1 refused
   land-check <slug> --pr N [--main-fix]
                                      readiness only, no merge (lead diagnostics)
   landed <slug> --pr N               record a merge made outside `land` and print the main-CI watch
@@ -1537,14 +1537,15 @@ def cmd_verdict(argv):
     p = Program(argv[0])
     pr, sha, src = int(opt(argv, "--pr")), opt(argv, "--sha"), opt(argv, "--source")
     if not src or not sha:
-        sys.exit("verdict needs --sha (the head that was reviewed) and --source (who reviewed: independent-review, "
-                 "review:<reviewer>, verifier:<reviewer>, live:<feature>)")
-    # Independence is established by the review process, not a model-name allowlist.
+        sys.exit("verdict needs --sha (the head that was checked) and --source (what checked it: ci-verified, "
+                 "independent-review, review:<reviewer>, verifier:<reviewer>, live:<feature>)")
+    # Independence is established by the review process, not a model-name allowlist. ci-verified is the verdict of a
+    # PR with no model review: tests and CI at this head are the evidence, and `land` checks the CI itself.
     kind, _, what = src.partition(":")
-    if not (src in ("independent-review", "subagent-review") or
+    if not (src in ("ci-verified", "independent-review", "subagent-review") or
             (kind in ("review", "verifier", "live") and what.strip() and
              what.strip().casefold() not in ("self", "implementer"))):
-        sys.exit("--source is independent-review, subagent-review, review:<reviewer>, "
+        sys.exit("--source is ci-verified, independent-review, subagent-review, review:<reviewer>, "
                  "verifier:<reviewer> or live:<feature>; never the implementer")
     head = pr_view(p.cfg["repo"], pr)["headRefOid"]
     if not head.startswith(sha):
@@ -1679,11 +1680,11 @@ def note_attempt(p, events, pr, outcome, reasons):
     p.append("land_check", pr=pr, outcome=outcome, note="; ".join(reasons)[:300])
 
 
-KEEP = " A clean update keeps the verdict (same patch-id); re-review only if you resolved conflicts."
+KEEP = " A clean update keeps the verdict (same patch-id); verify again only if you resolved conflicts."
 
 ADVICE = {
-    "conflicts with base": "rebase onto the base, resolve, re-run the review on the resolution, record a new verdict",
-    "no passing verdict": "finish the review loop, then orch verdict",
+    "conflicts with base": "rebase onto the base, resolve, re-run the tests on the resolution, record a new verdict",
+    "no passing verdict": "finish the tests, CI and the review round if one is due, then orch verdict",
     "draft": "gh pr ready",
     "behind base": "gh pr update-branch {pr} --repo {repo} (or rebase and restack migrations), then land again",
 }
@@ -1708,7 +1709,7 @@ def merge_unit(p, pr, unit, klass, events, onto=None, stacked=False):
         v = pr_view(repo, n)
         if patch_id(repo, n) != (states.get(n, {}).get("verdict") or {}).get("patch_id"):
             note_attempt(p, events, pr, "blocked", [f"patch of #{n} changed since its verdict"])
-            return 3, f"act: the patch of #{n} changed since its verdict (conflict fix, restack or edit): re-review, then orch verdict"
+            return 3, f"act: the patch of #{n} changed since its verdict (conflict fix, restack or edit): re-run the tests, then orch verdict"
         failed, pending, r_ = ci_summary(v["statusCheckRollup"])
         runs += r_
         if failed or pending or v["mergeStateStatus"] in ("BEHIND", "DIRTY"):
@@ -1959,7 +1960,7 @@ def cmd_land_check(argv):
     else:
         cur = patch_id(repo, pr)
         if cur != verdict.get("patch_id"):
-            problems.append(f"patch changed since verdict ({verdict.get('patch_id', '')[:10]} -> {cur[:10]}): re-review")
+            problems.append(f"patch changed since verdict ({verdict.get('patch_id', '')[:10]} -> {cur[:10]}): re-run the tests, then orch verdict")
         elif v["headRefOid"] != verdict.get("sha"):
             print(f"note: head moved {verdict['sha'][:8]} -> {v['headRefOid'][:8]} with the same patch-id; verdict holds, CI must pass at the new head")
     if (p.cfg["merge_policy"] == "human-gate" or "gate_opened" in st) and "approved" not in st:
