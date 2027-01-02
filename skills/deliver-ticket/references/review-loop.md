@@ -1,6 +1,7 @@
 # The review loop
 
-From the open PR to ready: all CI checks green and all review threads resolved.
+From the open PR to ready: all CI checks green and all review threads resolved. This loop answers CI and the
+threads that exist; it starts no model review. How many of those run is `independent-review.md`'s (0 by default).
 
 ## Match the loop to the ask
 
@@ -21,8 +22,8 @@ From the open PR to ready: all CI checks green and all review threads resolved.
   `gh api --method POST repos/<owner>/<repo>/pulls/<pr>/comments/<id>/replies --input reply.json`.
   Never churn code only to quiet a bot.
 - A review or coding bot billed by its session's runtime is asked sparingly: one session per PR
-  (a new request, not a long thread), one bot session working at a time, at most two rounds per
-  PR (the review, then one re-check), your replies batched into one message, the scope and its
+  (a new request, not a long thread), one bot session working at a time, only for a round
+  `REVIEW_ROUNDS` allows and with no re-check after the fixes, your replies batched into one message, the scope and its
   limits in the ask, and an instruction to end its session once it posts. Inside a program, one
   lead owns these asks.
 - Classify a CI failure before any retrigger. Flake or infrastructure gets one rerun; an
