@@ -142,6 +142,43 @@ for _ in range(2):  # the second scan reads from the cache
 shutil.rmtree(tr.parent / "subagents")
 shutil.rmtree(tr.parent / "session")
 
+# The cache holds for one file as it was: a replaced or rewritten file, or a new start time, is read again from 0.
+use = lambda n, ts="2026-01-02T00:00:00Z": json.dumps({"type": "assistant", "timestamp": ts,
+                                                       "message": {"id": "m", "usage": {"input_tokens": n}}}) + "\n"
+def scan(entry, since=""):
+    entry = json.loads(json.dumps(dash.scan_transcript(log, entry, since)))  # as it comes back from the cache file
+    return entry, sum(dash._add(entry["committed"], entry.get("pending") or {}).values())
+log = root / "scan.jsonl"
+log.write_text(use(1))
+e, n = scan({})
+assert n == 1 and scan(e)[1] == 1
+(root / "scan.new").write_text(use(9))
+os.utime(root / "scan.new", ns=(log.stat().st_atime_ns, log.stat().st_mtime_ns))  # only the inode tells them apart
+os.replace(root / "scan.new", log)
+e, n = scan(e)
+assert n == 9, n
+ino = log.stat().st_ino
+log.write_text(use(5))  # same file, same size
+os.utime(log, ns=(0, e["mtime_ns"] + 1))
+assert log.stat().st_ino == ino
+e, n = scan(e)
+assert n == 5, n
+log.write_text(use(5) + '{"half')  # an unfinished last line, then a rewrite of the same size that leaves one too
+e, n = scan(e)
+log.write_text(use(7) + '{"half')
+os.utime(log, ns=(0, e["mtime_ns"] + 1))
+e, n = scan(e)
+assert n == 7, n
+log.write_text(use(3, "2026-01-01T00:00:00Z") + use(4).replace('"m"', '"m2"'))
+e, n = scan({}, "2026-01-02")
+assert n == 4, n
+e, n = scan(e, "2026-01-01")
+assert n == 7, n
+assert scan(e, "2026-01-02")[1] == 4
+with log.open("a") as f:
+    f.write(use(2).replace('"m"', '"m3"'))
+assert scan(e, "2026-01-01")[1] == 9  # an append still adds to what was counted
+
 # A failing source records an error and keeps what was there; its timestamp stays at the last success.
 st = dash.collect(B)
 assert st["errors"] == ["github: GraphQL: API rate limit exceeded for user ID 1234."], st["errors"]
