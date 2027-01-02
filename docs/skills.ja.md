@@ -1,11 +1,11 @@
-<!-- translated-from: 9ba3714bec305e615579b828a0719f3304f785ea -->
+<!-- translated-from: 7cc6830b0bcd916f2e6e19a84d725b307b811f44 -->
 # スキルカタログ
 
 `agent-skills` プラグインに入っているスキル32個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック7個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
 
 既定値の変更と既存データの保持は[設定移行ガイド](configuration-migration.md)を参照してください。ノート・台帳・個人フォルダーには明示的な設定が必要で、レポートの既定タイムゾーンは UTC です。
 
-小さな変更でも作者以外のレビューが必要です。軽微な変更は約20行以下で、auth・crypto・migration・concurrency・CI・公開契約の変更がなく、テストでカバーされるものです。文書のコマンドは隔離した fixture でそのまま実行し、実行できなかった例は NOT VERIFIED と記録します。古い検証ツールの問題は報告・修正し、受け入れ基準を直接確認します。再利用する verify スキルの作成は範囲内で役立つ場合に選びますが、検証自体は必須です。
+通常の PR ではモデルレビューを行わず、lint・CI・テストを根拠にします。高リスクの PR だけ、作者以外のレビューを1回行います。軽微な変更は約20行以下で、高リスクのパス・auth・crypto・migration・concurrency・CI・公開契約の変更がなく、テストでカバーされるものです。文書のコマンドは隔離した fixture でそのまま実行し、実行できなかった例は NOT VERIFIED と記録します。古い検証ツールの問題は報告・修正し、受け入れ基準を直接確認します。再利用する verify スキルの作成は範囲内で役立つ場合に選びますが、検証自体は必須です。
 
 ## 流れ
 
@@ -65,9 +65,9 @@ PR を受け持つスキルとマージする主体:
     - バグ修正（再現 → 原因の二分探索 → 失敗するテスト → 同じ画面で確認）、リファクタリング（固定 → 目標の形 → 足す前に削る → 呼び出し側を移して古い API を削除 → 同等性の証明）、既存の修正の検証の手順は `references/evidence.md` にあります。
   - **レビュー:**
     - レビューの前に `prune-comments` で diff のコメントを整理します。
-    - 些細な diff でも、作成者ではないレビュアー（サブエージェントの `/code-review`）を通します。
-    - 変更の規模に合った独立レビューを行い、確認した SHA・根拠・制約を記録します。手順は `references/independent-review.md` を参照します。
-    - 指摘は Act on / Consider / Noted / Dismissed に分けます。Act on がなくなるまで最大3ラウンド繰り返し、残った Consider は PR 本文に書きます。
+    - 通常の PR ではモデルレビューを行いません（既定は0回）。同じ head の lint・CI・テストが根拠で、判定は `ci-verified` と記録します。
+    - 高リスクの PR（個人情報、安全フィルター、マイグレーション、公開契約、OS・UI の自動操作）は、`REVIEW_ROUNDS: 1` の行があるとき、作成者ではないレビュアーがちょうど1回見ます。再レビューはありません。0回に移す条件、戻す基準、マージ後7日間の観察は `references/independent-review.md` にあります。
+    - 指摘は Act on / Consider / Noted / Dismissed に分けます。Act on は再現テストと修正、またはオーナーの判断で閉じ、残った Consider は PR 本文に書きます。
   - **コミット:** 小さく、話の筋が通る順にコミットします。バグなら失敗するテストを修正より先に、リファクタリングなら削除を新しい形より先にします。
   - **push の前:** テストスイートと E2E をすべて回します。バックエンドは CLI や curl で、UI はブラウザ自動化で確認し、重い実行は `orch heavy` で回します。
   - **PR 本文:** 実験ノートではなくブリーフィングです。なぜ / 範囲 / トレードオフ / 影響範囲 / 検証 の順に書き、検証の節は省きません。squash の本文は40行前後、タイトルは Conventional Commits、文章は `write-plainly` に従います。Linear のチケットは `Closes #n` の代わりに `orca linear attach` で PR を紐づけます。節ごとのルールと stack の手順は `references/pull-request.md` にあります。
@@ -78,7 +78,7 @@ PR を受け持つスキルとマージする主体:
     - プログラムの中: `orch land` でだけマージし、human-gate なら READY で止まります。
     - 単独のカード: ユーザーが保留にしていなければ、自分で squash マージします。
     - 完了コメントを残したら、同じターンのうちに `handoff-ticket` へ移ります。
-- **同梱:** `scripts/sticky-comment.sh`（PR のテスト結果コメントを一つに保つ）。本文には何をデプロイするかを決めるルールだけを置き、手順は references に分けました。`evidence.md`（バグ・リファクタリング・既存の修正の手順）、`independent-review.md`（独立レビューの手順）、`pull-request.md`（PR 本文の節と stack）、`review-loop.md`（PR を開いてから ready までのループ、他の人がマージするときの見守り）、`review-bot-triage.md`（レビュースレッドを fix / dismiss / ask に分ける基準。CodeRabbit、Copilot、人のレビューに使います）。
+- **同梱:** `scripts/sticky-comment.sh`（PR のテスト結果コメントを一つに保つ）。本文には何をデプロイするかを決めるルールだけを置き、手順は references に分けました。`evidence.md`（バグ・リファクタリング・既存の修正の手順）、`invariants.md`（状態・順序・契約を変えるときの TDD・不変条件・並行性チェックリスト）、`independent-review.md`（レビュー回数の方針と独立レビューの手順）、`pull-request.md`（PR 本文の節と stack）、`review-loop.md`（PR を開いてから ready までのループ、他の人がマージするときの見守り）、`review-bot-triage.md`（レビュースレッドを fix / dismiss / ask に分ける基準。CodeRabbit、Copilot、人のレビューに使います）。
 - **関連:** `architect`、`how`、`why`、`tdd`、`prune-comments`、`interrogate` の判定の枠組み、`write-plainly`、`blast-radius`、`write-ticket`、`use-tracker`、`use-notes`、`orchestrate`（`orch land`、`orch heavy`）、`handoff-ticket`。
 
 ### ui-review
@@ -405,7 +405,7 @@ PR を受け持つスキルとマージする主体:
 | `set` | ノートが変わったら、ポリシー・ceiling・期限・predicate・専有パスを合わせます |
 | `status` | predicate の進み具合、main の状態、in-flight/上限、次の行動。STALE、LANDED-BUT-OPEN、STALLED、SPARE、LEDGER GAP の行 |
 | `record` | 台帳のイベントを記録します（spawned、parked、admitted、main_green/red、predicate_verified など）。スタックの下の層のコミットに対する main_green/red は拒否します。main CI は一番上の層のコミットで一度だけ回るためです |
-| `verdict` | 確認済み head の判定を `independent-review`、`subagent-review`、`review:<reviewer>`、`verifier:<reviewer>`、`live:<feature>` で記録します。既存台帳の source は変更せず読み取ります。 |
+| `verdict` | 確認済み head の判定を記録します。モデルレビューのない PR は `ci-verified`、レビューした PR は `independent-review`、`subagent-review`、`review:<reviewer>`、`verifier:<reviewer>`、`live:<feature>` を使います。既存台帳の source は変更せず読み取ります。 |
 | `gate` | human-gate 用の決定ゲートを開きます |
 | `dep` | 着地の順序の依存を記録します |
 | `queue` | 着地の順序と、PR ごとに止まっている理由 |
@@ -465,7 +465,7 @@ PR を受け持つスキルとマージする主体:
 | 許可 | `orch <コマンド>`。任意のコマンドを実行する `heavy`、マージポリシーを変えうる `set`・`init`、台帳を書き換える `backfill` は除きます |
 | 拒否 | 他のターミナルの Orca メールボックスを読む `check`/`inbox --terminal <他人の handle>`。同じコマンドの中で `$ORCA_TERMINAL_HANDLE` を束縛し直す場合も含みます |
 | 拒否 | `run_in_background` なしで5秒以上の sleep でポーリングするループ（`until`/`while`/`for … do … sleep N`）。バックグラウンドの呼び出しは終わると通知でセッションを起こすので、その出力ファイルはポーリングしません。条件を見張る必要があれば `Monitor` を使います |
-| 拒否 | `agent-skills:coordinator` のセッションが上限を超えて始めるレビュー。上限は3回と、最後の修正だけを見る1回で、`reviewer` エージェントと Codex を別々に数えます。設計の確認と失敗した呼び出しは数えません。ブリーフかリードのメールに `REVIEW_ROUNDS: <n>` だけの行があれば、上限は n 回と、最後の修正だけを見る1回になります |
+| 拒否 | `agent-skills:coordinator` のセッションが上限を超えて始めるレビュー。上限は既定で0回なので最初のレビューから拒否し、`reviewer` エージェントと Codex を別々に数えます。設計の確認と失敗した呼び出しは数えません。ブリーフかリードのメールに `REVIEW_ROUNDS: <n>` だけの行があれば、ちょうど n 回まで許可します。高リスクの PR は `REVIEW_ROUNDS: 1` を使います |
 | 確認 | `python3 <チェックアウトの絶対パス>/scripts/setup.py --actions-only [--orca-run]`。Claude の設定は書かず、同期ジョブと定期自動化を有効にする段階なので、auto mode でも人に権限ダイアログを出します |
 
 許可を出すのは、シェルの演算子、リダイレクト、置換、変数を含まない単一のコマンドだけです。変数は `$ORCA_TERMINAL_HANDLE` だけが例外です。コマンド名のすぐ後にサブコマンドが来る必要があり、フラグが先に来たら判定しません。判定しなかった呼び出しは、ふだんの権限の流れ（auto mode の分類器、ユーザーのルール）に乗ります。
