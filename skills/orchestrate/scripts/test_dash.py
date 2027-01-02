@@ -67,6 +67,8 @@ assert s["next"].startswith("unstick first: 1 PR"), s["next"]  # same rule as `p
 prs = {p["number"]: p for p in st["prs"]}
 assert (prs[207]["ci"], prs[207]["verdict"], prs[207]["review_rounds"], prs[207]["ticket"]) == ("pass", "pass", 3, "ACME-106")
 assert (prs[208]["ci"], prs[208]["verdict"]) == ("pending", "none")
+seen = [{"ev": "verdict", "pr": 900, "source": x, "result": "pass"} for x in ("ci-verified", "ci-verified", "independent-review")]
+assert [dash.shape_pr({"number": 900}, seen[:n], {})["review_rounds"] for n in (2, 3)] == [0, 1], "tests are no review round"
 assert "ACME-090" not in {i["id"] for i in st["issues"]}, "issues the program never touched stay out"
 assert st["landing"]["main"]["holder"]["pr"] == 207 and [q["pr"] for q in st["landing"]["main"]["queue"]] == [208]
 assert len(st["series"]) > 10 and st["series"][-1]["done"] == 6, "backfilled from ledger and tracker timestamps"

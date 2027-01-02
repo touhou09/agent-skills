@@ -8,7 +8,7 @@ This design replaced three that failed:
 - **"Whoever is ready lands next."** A migration chain waited more than five hours while eleven newer, easier PRs landed ahead of it. The priority and dependency order existed only in the lead's head.
 - **One baton, strict up-to-date branches.** Every landing put every other PR behind, which meant a rebase and another 30–40 minute CI run each. Turning off "require branches to be up to date" while keeping the required checks made landings parallel.
 
-"CI green is not a verdict." A verdict holds across a rebase only while the patch-id is unchanged. A human's approval to merge a named head holds the same way: after `gh pr update-branch` it still holds while the patch-id is unchanged, the decision trail row names the approved head, the new head and the patch-id they share, and a changed patch-id asks the human again.
+"CI green is not a verdict." A review's verdict holds across a rebase only while the patch-id is unchanged; `ci-verified` holds only at its own head. A human's approval to merge a named head holds the same way: after `gh pr update-branch` it still holds while the patch-id is unchanged, the decision trail row names the approved head, the new head and the patch-id they share, and a changed patch-id asks the human again.
 
 ## Repository settings this assumes
 
@@ -20,7 +20,7 @@ This design replaced three that failed:
 
 **Normal lane** (most PRs). `land` merges as soon as all of these hold at the current head:
 
-- a passing verdict whose patch-id matches the PR now
+- a passing verdict whose patch-id matches the PR now, and for `ci-verified` the head too
 - CI completed and green, with every workflow run at the head finished. No checks yet counts as pending (so a repo with no workflows never lands here; Frame in `SKILL.md` names its replacement lane), and so does a rollup that holds only a bot's status or the first jobs of a run (jobs behind `needs` appear later). A green check is not proof, so read the logs of the runs it prints.
 - no conflict, not a draft
 - its dependencies landed
@@ -105,7 +105,7 @@ Run it under `run_in_background` with `--wait-minutes`. It sleeps through yields
 | 3 | Act: the message says what (conflicts, failed CI, a changed patch that needs its tests again and a new verdict, the base changed your files, missing evidence in the test-results comment, or "you hold the exclusive lane: update onto the latest base") | Do it, then `land` again |
 | 1 | Refused: STOP line, main red (only `--class main-fix` lands), or the human gate | Report and stop |
 
-Rebase conflicts change the patch-id. That voids the verdict, so the resolution gets its tests run again and a new verdict (`ci-verified`, or after a review round the same source with the resolution named as not reviewed).
+`ci-verified` holds for one head: after any update, run the tests at the new head and record it again. A review's verdict holds over a clean update. Rebase conflicts change the patch-id. That voids the verdict, so the resolution gets its tests run again and a new verdict (`ci-verified`, or after a review round the same source with the resolution named as not reviewed).
 
 Main CI is every push-triggered run at the merge commit. Watch it with the lines `land` prints (`gh run list --commit <sha>`, then `gh run watch <id> --exit-status` for each run id), and record `main_green` or `main_red` only after every one has completed. A run cancelled by a newer push is no result. The "CI runs" ids `land` prints are the PR's runs, never main's. A watcher script of your own that parses run text can record red over green runs (a workflow name with a space shifts the columns); when one gives a false signal, fix or delete it in the same wake and record from the per-run conclusions.
 

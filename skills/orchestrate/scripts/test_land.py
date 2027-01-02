@@ -143,11 +143,11 @@ def ledger(d):
     return [json.loads(l) for l in (d / "programs" / "t" / "ledger.jsonl").read_text().splitlines()]
 
 
-def verdict(d, n, ticket):
+def verdict(d, n, ticket, **extra):
     with (d / "programs" / "t" / "ledger.jsonl").open("a") as f:
         f.write(json.dumps({"ts": "2026-09-24T00:00:00+00:00", "ev": "ready", "pr": n, "ticket": ticket}) + "\n")
         f.write(json.dumps({"ts": "2026-09-24T00:00:00+00:00", "ev": "verdict", "pr": n, "sha": f"h{n}",
-                            "patch_id": pid(n), "result": "pass"}) + "\n")
+                            "patch_id": pid(n), "result": "pass", **extra}) + "\n")
 
 
 # 1. A ready PR lands at once; the ledger records the merge commit.
@@ -244,7 +244,16 @@ d, env = setup({"6": pr(6)})
 verdict(d, 6, "T-6")
 st = json.loads((d / "state.json").read_text()); st["prs"]["6"]["diff"] = diff(66); (d / "state.json").write_text(json.dumps(st))
 code, out = prog(env, "land", "t", "--pr", "6")
-assert code == 3 and "patch of #6 changed" in out, out
+assert code == 3 and "#6: patch changed" in out, out
+
+# A review reads the patch, so it holds over a clean base update; `ci-verified` is the tests at one head, so it does not.
+for source, want in (("independent-review", 0), ("ci-verified", 3)):
+    d, env = setup({"6": pr(6)})
+    verdict(d, 6, "T-6", source=source, sha="h0")
+    code, out = prog(env, "land", "t", "--pr", "6", "--dry-run")
+    assert ("ci-verified is for" in out) == (want == 3), out
+    code, out = prog(env, "land", "t", "--pr", "6")
+    assert code == want and ("ci-verified is for" in out) == (want == 3), (source, out)
 
 # 5. A stack lands from its top in one merge-async; the bottom yields to it.
 d, env = setup({"7": pr(7, stacked=True), "8": pr(8, base="b7", stacked=True)}, stacks=[[7, 8]])

@@ -1680,7 +1680,8 @@ def note_attempt(p, events, pr, outcome, reasons):
     p.append("land_check", pr=pr, outcome=outcome, note="; ".join(reasons)[:300])
 
 
-KEEP = " A clean update keeps the verdict (same patch-id); verify again only if you resolved conflicts."
+KEEP = (" A clean update keeps a review's verdict (same patch-id), unless you resolved conflicts; `ci-verified` is for one"
+        " head, so run the tests there and record it again.")
 
 ADVICE = {
     "conflicts with base": "rebase onto the base, resolve, re-run the tests on the resolution, record a new verdict",
@@ -1700,6 +1701,17 @@ def update_advice(unit, repo):
             + " (tell the lower layers' owners)")
 
 
+def void_reason(verdict, cur, head):
+    """Why a passing verdict no longer holds for this patch and head, else None. A review read the patch, so it holds
+    over a clean base update; `ci-verified` is the tests at one head."""
+    if cur != verdict.get("patch_id"):
+        return f"patch changed since verdict ({(verdict.get('patch_id') or '')[:10]} -> {cur[:10]})"
+    sha = verdict.get("sha") or ""
+    if verdict.get("source") == "ci-verified" and not (sha and head.startswith(sha)):
+        return f"ci-verified is for {sha[:8]}, the head is {head[:8]}"
+    return None
+
+
 def merge_unit(p, pr, unit, klass, events, onto=None, stacked=False):
     """Merge a PR (or a stack from its top) after re-checking every layer at its current head.
     `onto`: the lower PR whose branch a `--onto-lower` fold merges into; its ticket has not landed yet.
@@ -1707,9 +1719,9 @@ def merge_unit(p, pr, unit, klass, events, onto=None, stacked=False):
     repo, states, runs = p.cfg["repo"], pr_state(events), []
     for n in unit:
         v = pr_view(repo, n)
-        if patch_id(repo, n) != (states.get(n, {}).get("verdict") or {}).get("patch_id"):
-            note_attempt(p, events, pr, "blocked", [f"patch of #{n} changed since its verdict"])
-            return 3, f"act: the patch of #{n} changed since its verdict (conflict fix, restack or edit): re-run the tests, then orch verdict"
+        if void := void_reason(states.get(n, {}).get("verdict") or {}, patch_id(repo, n), v["headRefOid"]):
+            note_attempt(p, events, pr, "blocked", [f"#{n}: {void}"])
+            return 3, f"act: #{n}: {void} (conflict fix, restack, edit or base update): re-run the tests, then orch verdict"
         failed, pending, r_ = ci_summary(v["statusCheckRollup"])
         runs += r_
         if failed or pending or v["mergeStateStatus"] in ("BEHIND", "DIRTY"):
@@ -1958,9 +1970,8 @@ def cmd_land_check(argv):
     if not verdict or verdict.get("result") != "pass":
         problems.append("no passing verdict recorded (orch verdict)")
     else:
-        cur = patch_id(repo, pr)
-        if cur != verdict.get("patch_id"):
-            problems.append(f"patch changed since verdict ({verdict.get('patch_id', '')[:10]} -> {cur[:10]}): re-run the tests, then orch verdict")
+        if void := void_reason(verdict, patch_id(repo, pr), v["headRefOid"]):
+            problems.append(f"{void}: re-run the tests, then orch verdict")
         elif v["headRefOid"] != verdict.get("sha"):
             print(f"note: head moved {verdict['sha'][:8]} -> {v['headRefOid'][:8]} with the same patch-id; verdict holds, CI must pass at the new head")
     if (p.cfg["merge_policy"] == "human-gate" or "gate_opened" in st) and "approved" not in st:

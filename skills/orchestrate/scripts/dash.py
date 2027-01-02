@@ -372,7 +372,8 @@ def shape_pr(raw, events, known, prev=None):
     failed, pending, _ = prog.ci_summary(rollup)
     reviews = [r for r in raw.get("reviews") or [] if r.get("state") != "PENDING"]
     rounds = len({(r.get("commit") or {}).get("oid") or r.get("submittedAt") for r in reviews})
-    verdicts = sum(1 for e in events if e["ev"] == "verdict" and e.get("pr") == raw["number"])
+    verdicts = sum(1 for e in events if e["ev"] == "verdict" and e.get("pr") == raw["number"]
+                   and e.get("source") != "ci-verified")  # tests, not a review
     if "statusCheckRollup" in raw:
         ci = "none" if not rollup else "fail" if failed else "pending" if pending else "pass"
     else:
