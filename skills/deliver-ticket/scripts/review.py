@@ -5,12 +5,15 @@ Prints `result: <path>` and the findings (exit 0), or INCONCLUSIVE and the log t
 stdin is closed (codex exec hangs on an open one); the out-dir is resolved because
 `codex exec -o` fails with 'Not a directory' through a symlink; each call takes a fresh
 <name>-<n> so it never prints an earlier result. Each run also appends one line to <out-dir>/reviews.jsonl
-(round, head, verdict, findings per severity). `head` is this checkout's and `dirty` its uncommitted changes, so run it in
-the checkout under review; exit_code is codex's own, null when codex never ran.
+(round, head, verdict, findings per severity). `head` is this checkout's and `dirty` its uncommitted changes, untracked files
+included (null when git cannot tell), so run it in the checkout under review with <out-dir> outside it; exit_code is codex's
+own, null when codex never ran.
 """
+import fcntl
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -25,19 +28,31 @@ LABEL = re.compile(rf"""\[({WORDS})\]                           # [P1] anywhere 
     |^[\s>#*|\-\d.)]*(?:severity\W+)?[*`(]*(?:(p[0-3])\b   # or a line that opens with P1
     |({WORDS})(?:[*`):|]|\s+[-\u2013\u2014]\s|\s*$))""", re.I | re.X)  # or with a word closed like a label: "must:"
 NONE = re.compile(r"[\W_]*(?:(?:findings?|issues?)\W*)?(?:0|none|no)(?:\s+(?:findings?|issues?))?\W*", re.I)  # "P1: 0"
-# The review's own verdict: a labelled one, or a line that opens with it. "- PASS: unit tests" is one check's result.
-VERDICT = re.compile(r"""^(?:\W*(?i:verdict)\W+|(?!\s*[-*+]\s|PASS\W*:)[^\w\n]*(?=PASS)|\W*(?=CHANGES))
-    (PASS|CHANGES[_ ]REQUESTED)(?:\W*$|\W*[.:,(\u2013\u2014-])""", re.M | re.X)
+# A line of totals only, "P1: 0, P2: 2": not a finding itself.
+TOTAL = rf"\b({WORDS})\b\W*(\d+|none|no)\b(?:\s+(?:findings?|issues?)\b)?"
+TOTALS = re.compile(rf"\W*(?:{TOTAL}\W*)+", re.I)
+# The review's own verdict: a labelled one, else a line that opens with it. "PASS: unit tests" is one check's result.
+END = r"(PASS|CHANGES[_ ]REQUESTED)(?:\W*$|\W*[.:,(\u2013\u2014-])"
+LABELLED = re.compile(rf"^\W*(?i:(?:overall|final)\s+)?(?i:verdict)\W+{END}", re.M)
+BARE = re.compile(rf"^(?:(?!\s*[-+]\s|[^\w\n]*PASS[^\w\n]*:)[^\w\n]*(?=PASS)|\W*(?=CHANGES)){END}", re.M)
 
 
 def judge(text):
     """(verdict, findings per severity) of a review's text."""
-    counts = {"p1": 0, "p2": 0, "p3": 0}
+    text = re.sub(r"^(\s*)\*(?=\s)", r"\1-", text, flags=re.M)  # a "*" bullet stays a bullet
+    text = re.sub(r"[*`]+|__", "", text)  # emphasis and code marks say nothing here
+    counts, totals = {"p1": 0, "p2": 0, "p3": 0}, {}
     for line in text.splitlines():
+        if TOTALS.fullmatch(line):
+            for word, n in re.findall(TOTAL, line, re.I):
+                level = LEVELS[word.lower()]
+                totals[level] = max(totals.get(level, 0), int(n) if n.isdigit() else 0)
+            continue
         m = LABEL.search(line)
         if m and not NONE.fullmatch(line[m.end():]):
             counts[LEVELS[(m[1] or m[2] or m[3]).lower()]] += 1
-    said = set(VERDICT.findall(text))
+    counts = {k: max(n, totals.get(k, 0)) for k, n in counts.items()}  # totals repeat the findings listed
+    said = set(LABELLED.findall(text) or BARE.findall(text))
     if counts["p1"] or said - {"PASS"}:
         return "CHANGES_REQUESTED", counts
     if said:
@@ -54,15 +69,25 @@ def git(*args):
 
 
 def log_run(out, n, name, tree, rc, text, result):
-    """One reviews.jsonl line; `text` is None for an inconclusive run. A failed write never costs the review."""
+    """One reviews.jsonl line; `text` is None for an inconclusive run. A failed write never costs the review.
+
+    No link is followed and no pipe waited on; the lock and the single write keep parallel runs' lines whole."""
     verdict, counts = judge(text or "")
     row = {"timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "round": n, "name": name, **tree,
            "exit_code": rc, "status": "inconclusive" if text is None else "ok", "verdict": verdict, "counts": counts,
            "result": str(result)}
     try:
-        with open(out / "reviews.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    except OSError as e:
+        line = (json.dumps(row, ensure_ascii=False) + "\n").encode()
+        fd = os.open(out / "reviews.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o644)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("not a regular file")
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            if (n_written := os.write(fd, line)) != len(line):
+                raise OSError(f"only {n_written} of {len(line)} bytes written")
+        finally:
+            os.close(fd)  # releases the lock
+    except (OSError, ValueError) as e:  # ValueError: text that is not valid Unicode
         print(f"reviews.jsonl not written: {e}", file=sys.stderr)
 
 
@@ -71,6 +96,9 @@ def main(out_dir: str, name: str, prompt: str) -> int:
         print(f"INCONCLUSIVE: out-dir {out_dir!r} is not a folder")
         return 1
     out = Path(os.path.realpath(out_dir))
+    # Before the run: a commit made meanwhile was not reviewed. Before the log: this run's own file is not a change.
+    status = git("status", "--porcelain", "--untracked-files=normal")  # said outright: a git config can hide them
+    tree = {"head": git("rev-parse", "HEAD"), "dirty": None if status is None else bool(status)}
     n = 1
     while True:
         if (out / f"{name}-{n}.md").exists():  # a kept result without its log
@@ -82,15 +110,14 @@ def main(out_dir: str, name: str, prompt: str) -> int:
         except FileExistsError:
             n += 1
     result = out / f"{name}-{n}.md"
-    # Before the run: a commit made meanwhile was not reviewed.
-    tree = {"head": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain", "--untracked-files=no"))}
     with log:
         try:
             rc = subprocess.run(["codex", "exec", "-s", "read-only", "-o", str(result), "--", prompt],
                                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
         except OSError as e:  # missing, or not executable
             log_run(out, n, name, tree, None, None, result)
-            print(f"INCONCLUSIVE: codex did not start ({e.strerror}); log {log.name}")
+            why = "not found on PATH" if isinstance(e, FileNotFoundError) else f"did not start ({e.strerror})"
+            print(f"INCONCLUSIVE: codex {why}; log {log.name}")
             return 1
     text = result.read_text() if result.exists() else ""
     ok = rc == 0 and bool(text.strip())
