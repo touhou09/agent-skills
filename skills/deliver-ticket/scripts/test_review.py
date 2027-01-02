@@ -1,7 +1,9 @@
 """Tests for review.py with a fake codex first on PATH. Run: python3 test_review.py"""
-import os, pathlib, subprocess, sys, tempfile, threading
+import json, os, pathlib, subprocess, sys, tempfile, threading
 
 REVIEW = pathlib.Path(__file__).resolve().parent / "review.py"
+sys.path.insert(0, str(REVIEW.parent))
+import review as review_py  # noqa: E402
 tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / "bin").mkdir()
 (tmp / "real").mkdir()
@@ -66,5 +68,44 @@ assert code == 1 and out.startswith("INCONCLUSIVE") and "Traceback" not in out, 
 for bad in ("", str(tmp / "missing")):  # unset $OUT or a missing folder: never fall back to the cwd
     code, out = review("x", out_dir=bad)
     assert code == 1 and out.startswith("INCONCLUSIVE") and "Traceback" not in out, out
+rows = [json.loads(line) for line in (tmp / "real" / "reviews.jsonl").read_text().splitlines()]
+assert [r["round"] for r in rows] == [1, 2, 3, 4, 6, 7], rows  # one line a run; 5 was a kept result
+assert [r["status"] for r in rows] == ["ok", "ok"] + ["inconclusive"] * 4, rows
+assert [r["exit_code"] for r in rows] == [0, 0, 0, 1, 0, None], rows  # codex's own code; None: it never ran
+for r in rows:
+    assert list(r) == ["timestamp", "round", "name", "head", "exit_code", "status", "verdict", "counts", "result"], r
+    assert r["name"] == "rev" and r["head"] is None and r["verdict"] == "UNKNOWN" and r["counts"] == {"p1": 0, "p2": 0, "p3": 0}, r
+    assert r["result"] == f"{real}/rev-{r['round']}.md" and r["timestamp"].endswith("Z"), r
+
+# A review in a git checkout records its head; a log that cannot be written never costs the review.
+git = ["git", "-C", str(tmp / "cwd"), "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false"]
+subprocess.run(git + ["init", "-q"], check=True)
+subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "x"], check=True)
+head = subprocess.run(git + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+code, out = review("- [P1] a.py:3 wrong\n- [P2] b")
+last = json.loads((tmp / "real" / "reviews.jsonl").read_text().splitlines()[-1])
+assert code == 0 and last["head"] == head and last["verdict"] == "CHANGES_REQUESTED" and last["counts"] == {"p1": 1, "p2": 1, "p3": 0}, last
+(tmp / "blocked").mkdir()
+(tmp / "blocked" / "reviews.jsonl").mkdir()
+code, out = review("PASS", out_dir=str(tmp / "blocked"))
+assert code == 0 and "result: " in out and "Traceback" not in out, out
+subprocess.run(["rm", "-rf", str(tmp / "cwd" / ".git")], check=True)
+
+# Severity: the label that opens a finding counts once; words in its prose do not.
+for text, verdict, counts in (
+        ("PASS", "PASS", (0, 0, 0)), ("**PASS**\n", "PASS", (0, 0, 0)), ("Verdict: PASS\nNo P1 or P2 findings.", "PASS", (0, 0, 0)),
+        ("- [P0] a\n- [P1] b\n* **P1** c\n1. P1: d", "CHANGES_REQUESTED", (4, 0, 0)),
+        ("- blocker: a\n- [must] b\n- **Critical** - c\n- High: d", "CHANGES_REQUESTED", (4, 0, 0)),
+        ("- [P2] a\n- should: b\n- [medium] c", "CHANGES_REQUESTED", (0, 3, 0)),
+        ("- [P3] a\n- nit: b\n- (low) c", "UNKNOWN", (0, 0, 3)),
+        ("PASS\n- [P3] a", "PASS", (0, 0, 1)), ("PASS\n- [P1] a", "CHANGES_REQUESTED", (1, 0, 0)),
+        ("- a.py:3 [P1] the P2 case should fail on high load", "CHANGES_REQUESTED", (1, 0, 0)),
+        ("- IN, [must] `a.py::f` breaks", "CHANGES_REQUESTED", (1, 0, 0)),
+        ("### P1\n\nText", "CHANGES_REQUESTED", (1, 0, 0)), ("Severity: high", "CHANGES_REQUESTED", (1, 0, 0)),
+        ("CHANGES_REQUESTED", "CHANGES_REQUESTED", (0, 0, 0)), ("Verdict: CHANGES REQUESTED", "CHANGES_REQUESTED", (0, 0, 0)),
+        ("You should pass the low value.\nHigh load must not fail.", "UNKNOWN", (0, 0, 0)),
+        ("The tests pass.", "UNKNOWN", (0, 0, 0)), ("Not PASS", "UNKNOWN", (0, 0, 0)), ("", "UNKNOWN", (0, 0, 0)),
+        ("P1: 0\nP2: none\nP3 - 0 findings\nPASS", "PASS", (0, 0, 0))):
+    assert review_py.judge(text) == (verdict, dict(zip(("p1", "p2", "p3"), counts))), (text, review_py.judge(text))
 assert not list((tmp / "cwd").iterdir()) and not (tmp / "missing").exists()
 print("ok")
