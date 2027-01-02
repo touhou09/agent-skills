@@ -1,4 +1,4 @@
-<!-- translated-from: 7cc6830b0bcd916f2e6e19a84d725b307b811f44 -->
+<!-- translated-from: 9aef9eb9a3e198f7d4a02acfe6f14b9323ecbe59 -->
 # スキルカタログ
 
 `agent-skills` プラグインに入っているスキル32個（`skills/*/SKILL.md`）、コマンド3個（`orch`、`orch-dash`、`skills-sync`）、フック7個をまとめます。スキルは、description に書かれた状況になるとモデルが自分で呼び出します。直接呼び出すときは `/agent-skills:<名前>` を使い、他のプラグインと名前が重ならなければ `/<名前>` でも呼べます。例外は `brief` です。`/brief` だけを打ってもこのプラグインのスキルには届かないので、`/agent-skills:brief` で呼びます（[brief](#brief)）。
@@ -405,7 +405,7 @@ PR を受け持つスキルとマージする主体:
 | `set` | ノートが変わったら、ポリシー・ceiling・期限・predicate・専有パスを合わせます |
 | `status` | predicate の進み具合、main の状態、in-flight/上限、次の行動。STALE、LANDED-BUT-OPEN、STALLED、SPARE、LEDGER GAP の行 |
 | `record` | 台帳のイベントを記録します（spawned、parked、admitted、main_green/red、predicate_verified など）。スタックの下の層のコミットに対する main_green/red は拒否します。main CI は一番上の層のコミットで一度だけ回るためです |
-| `verdict` | 確認済み head の判定を記録します。モデルレビューのない PR は `ci-verified`、レビューした PR は `independent-review`、`subagent-review`、`review:<reviewer>`、`verifier:<reviewer>`、`live:<feature>` を使います。既存台帳の source は変更せず読み取ります。 |
+| `verdict` | 確認済み head の判定を記録します。モデルレビューのない PR は `ci-verified`（head が変わると無効）、レビューした PR は `independent-review`、`subagent-review`、`review:<reviewer>`、`verifier:<reviewer>`、`live:<feature>` を使います。既存台帳の source は変更せず読み取ります。 |
 | `gate` | human-gate 用の決定ゲートを開きます |
 | `dep` | 着地の順序の依存を記録します |
 | `queue` | 着地の順序と、PR ごとに止まっている理由 |
@@ -465,7 +465,7 @@ PR を受け持つスキルとマージする主体:
 | 許可 | `orch <コマンド>`。任意のコマンドを実行する `heavy`、マージポリシーを変えうる `set`・`init`、台帳を書き換える `backfill` は除きます |
 | 拒否 | 他のターミナルの Orca メールボックスを読む `check`/`inbox --terminal <他人の handle>`。同じコマンドの中で `$ORCA_TERMINAL_HANDLE` を束縛し直す場合も含みます |
 | 拒否 | `run_in_background` なしで5秒以上の sleep でポーリングするループ（`until`/`while`/`for … do … sleep N`）。バックグラウンドの呼び出しは終わると通知でセッションを起こすので、その出力ファイルはポーリングしません。条件を見張る必要があれば `Monitor` を使います |
-| 拒否 | `agent-skills:coordinator` のセッションが上限を超えて始めるレビュー。上限は既定で0回なので最初のレビューから拒否し、`reviewer` エージェントと Codex を別々に数えます。設計の確認と失敗した呼び出しは数えません。ブリーフかリードのメールに `REVIEW_ROUNDS: <n>` だけの行があれば、ちょうど n 回まで許可します。高リスクの PR は `REVIEW_ROUNDS: 1` を使います |
+| 拒否 | `agent-skills:coordinator` のセッションが上限を超えて始めるレビュー。上限は既定で0回なので最初のレビューから拒否し、Claude（`reviewer` エージェントとレビュー用スキル）と Codex を別々に数えます。設計の確認と失敗した呼び出しは数えません。ブリーフかリードのメールに `REVIEW_ROUNDS: <n>` だけの行があれば、ちょうど n 回まで許可します。高リスクの PR は `REVIEW_ROUNDS: 1` を使います |
 | 確認 | `python3 <チェックアウトの絶対パス>/scripts/setup.py --actions-only [--orca-run]`。Claude の設定は書かず、同期ジョブと定期自動化を有効にする段階なので、auto mode でも人に権限ダイアログを出します |
 
 許可を出すのは、シェルの演算子、リダイレクト、置換、変数を含まない単一のコマンドだけです。変数は `$ORCA_TERMINAL_HANDLE` だけが例外です。コマンド名のすぐ後にサブコマンドが来る必要があり、フラグが先に来たら判定しません。判定しなかった呼び出しは、ふだんの権限の流れ（auto mode の分類器、ユーザーのルール）に乗ります。
