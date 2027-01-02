@@ -421,7 +421,7 @@ PR 을 맡는 스킬과 머지 주체:
 | `set` | 노트가 바뀌면 정책·ceiling·기한·predicate·독점 경로를 맞춘다 |
 | `status` | predicate 진척, main 상태, in-flight/상한, 다음 행동. STALE, LANDED-BUT-OPEN, STALLED, SPARE, LEDGER GAP 줄 |
 | `record` | 원장 이벤트 기록(spawned, parked, admitted, main_green/red, predicate_verified 등). 스택 아래층 커밋의 main_green/red는 거부한다: main CI는 맨 위층 커밋에서 한 번만 돈다 |
-| `verdict` | 확인한 head의 판정. 모델 리뷰가 없는 PR은 `ci-verified`, 리뷰한 PR은 `independent-review`, `subagent-review`, `review:<reviewer>`, `verifier:<reviewer>`, `live:<feature>`를 쓴다. 기존 원장의 source는 수정 없이 읽는다. |
+| `verdict` | 확인한 head의 판정. 모델 리뷰가 없는 PR은 `ci-verified`, `ci-verified`는 head가 바뀌면 무효다. 리뷰한 PR은 `independent-review`, `subagent-review`, `review:<reviewer>`, `verifier:<reviewer>`, `live:<feature>`를 쓴다. 기존 원장의 source는 수정 없이 읽는다. |
 | `gate` | human-gate용 결정 gate를 연다 |
 | `dep` | 착지 순서 의존 기록 |
 | `queue` | 착지 순서와 PR마다 멈춘 이유 |
@@ -481,7 +481,7 @@ PR 을 맡는 스킬과 머지 주체:
 | 허용 | `orch <명령>`. 임의 명령을 실행하는 `heavy`, 머지 정책을 바꿀 수 있는 `set`·`init`, 원장을 다시 쓰는 `backfill`은 제외 |
 | 거부 | 다른 터미널의 Orca 메일함을 읽는 `check`/`inbox --terminal <남의 handle>`. 같은 명령 안에서 `$ORCA_TERMINAL_HANDLE`을 다시 바인딩하는 경우도 포함 |
 | 거부 | `run_in_background` 없이 5초 이상 sleep으로 폴링하는 루프(`until`/`while`/`for … do … sleep N`). 배경 호출은 끝나면 알림으로 세션을 깨우므로 그 출력 파일을 폴링하지 않는다. 조건을 지켜봐야 하면 `Monitor` |
-| 거부 | `agent-skills:coordinator` 세션이 상한을 넘겨 시작하는 리뷰. 상한은 기본 0회라서 첫 리뷰부터 거부하고, `reviewer` 에이전트와 Codex를 따로 센다. 설계 점검과 실패한 호출은 세지 않는다. 브리프나 리드의 메일에 `REVIEW_ROUNDS: <n>`만 적은 줄이 있으면 정확히 n회까지 허용한다. 고위험 PR은 `REVIEW_ROUNDS: 1`을 쓴다 |
+| 거부 | `agent-skills:coordinator` 세션이 상한을 넘겨 시작하는 리뷰. 상한은 기본 0회라서 첫 리뷰부터 거부하고, Claude(`reviewer` 에이전트와 리뷰 스킬)와 Codex를 따로 센다. 설계 점검과 실패한 호출은 세지 않는다. 브리프나 리드의 메일에 `REVIEW_ROUNDS: <n>`만 적은 줄이 있으면 정확히 n회까지 허용한다. 고위험 PR은 `REVIEW_ROUNDS: 1`을 쓴다 |
 | 묻기 | `python3 <체크아웃 절대 경로>/scripts/setup.py --actions-only [--orca-run]`. Claude 설정은 쓰지 않고 동기화 작업·정기 자동화를 켜는 단계라, auto mode에서도 사람에게 권한 창을 띄운다 |
 
 허용은 셸 연산자, 리다이렉션, 치환, 변수가 없는 단일 명령에만 준다. 변수는 `$ORCA_TERMINAL_HANDLE` 하나만 예외다. 명령 이름 바로 뒤에 하위 명령이 와야 하고, 플래그가 먼저 오면 판정하지 않는다. 판정하지 않은 호출은 평소 권한 흐름(auto mode 분류기, 사용자의 규칙)을 탄다.
