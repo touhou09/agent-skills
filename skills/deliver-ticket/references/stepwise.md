@@ -51,8 +51,9 @@ landing (an exception to the `orchestrate` brief.md cleanup); each prompt gives 
    <design.md path>, Decisions after the check and Left for later; repeat one only on new evidence
    against its reason." One new implementer gets each Act-on finding's text, each
    `path:line` as is, writes the test that reproduces it first, and runs only narrow tests and lint. No re-review
-   follows the last allowed round. The same problem in a second review is not patched again: a no-code implementer corrects that part of
-   design.md; a changed approach gets part Recheck once first.
+   follows the last allowed round. When a brief allows several rounds and P1s with the same root come back twice, stop
+   patching (independent-review.md): a no-code implementer corrects that part of design.md, a changed approach gets part
+   Recheck once first, or the lead escalates.
 5. **Land.** SKILL.md §4-§6. If code changed after step 3's full check, one implementer
    repeats it on the final head.
 
