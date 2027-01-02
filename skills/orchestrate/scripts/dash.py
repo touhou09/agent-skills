@@ -671,6 +671,8 @@ def scan_transcript(path, entry, since):
             row = json.loads(line)
         except ValueError:
             continue
+        if not isinstance(row, dict):
+            continue
         if row.get("timestamp"):
             entry["motion"] = step_motion(entry.get("motion") or {}, row)
         msg = row.get("message") if isinstance(row.get("message"), dict) else {}
@@ -699,14 +701,17 @@ def collect_usage(dash, workers, cfg):
             continue
         sums, motion = {}, None
         start = iso(prog.parse_ts(w["since"]) - dt.timedelta(minutes=5)) if w.get("since") else ""
-        for f in sorted(d.glob("*.jsonl")):
+        for f in sorted(d.rglob("*.jsonl")):
+            own = f.parent == d  # else a subagent's: its tokens count, its steps are not the worker's own
+            if not (own or "subagents" in f.relative_to(d).parts) or f.is_symlink() or not f.is_file():
+                continue
             try:
                 files[str(f)] = scan_transcript(f, files.get(str(f), {}), since)
             except OSError:
                 continue
             e = files[str(f)]
             sums = _add(_add(sums, e["committed"]), e.get("pending") or {})
-            m = e.get("motion") or {}
+            m = (e.get("motion") or {}) if own else {}
             # The session written to last is the live one; one older than this dispatch belongs to an earlier
             # worker of a reused worktree.
             if m.get("since", "") > (motion or {}).get("since", "") and m["since"] >= start:
