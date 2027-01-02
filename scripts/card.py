@@ -143,7 +143,9 @@ def compose(brief_path):
     head = goal.group(0).rstrip()
     if not any(s in head for s in ("브리프:", str(path), brief_path)):
         head += f" 브리프: {path}"
-    prompt = "\n".join([head, *(rows[k] for k in ROWS if rows[k])])
+    # hooks/guard.py takes the review cap from the prompt, not from a file the card reads.
+    rounds = [f"REVIEW_ROUNDS: {n}" for n in guard.ROUNDS_LINE.findall(text)[-1:]]
+    prompt = "\n".join([head, *(rows[k] for k in ROWS if rows[k]), *rounds])
     # The hook's own test on the result: if its patterns move, this refuses instead of creating what it would refuse.
     if not guard.CLOSE_OR_KEEP.search(prompt) or guard.is_lead(prompt) != lead or lead and (
             not guard.LEAD_ROLE.search(prompt) or any(not re.search(rf"\b{w}\b", prompt) for w in guard.LEAD_LINES)):

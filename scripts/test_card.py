@@ -132,6 +132,11 @@ def go(*argv, mode=""):
     return rc, out.getvalue(), err.getvalue(), calls
 
 
+rounds = card.compose(brief(WORKER + "\n```\nREVIEW_ROUNDS: 9\n```\nREVIEW_ROUNDS: 1\n", "rounds.md"))
+assert rounds.splitlines()[-1] == "REVIEW_ROUNDS: 1" and "REVIEW_ROUNDS: 9" not in rounds, rounds  # the guard reads the prompt
+assert "REVIEW_ROUNDS" not in card.compose(brief(WORKER + "\nA mention of REVIEW_ROUNDS: 3 in prose\n", "rounds.md"))
+
+
 def creates(calls):
     return [c["argv"] for c in calls if c["argv"][:2] in (["worktree", "create"], ["orchestration", "worker-start"])]
 
