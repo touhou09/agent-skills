@@ -2,7 +2,7 @@
 
 Run: python3 test_dash.py
 """
-import http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, urllib.request, urllib.error
+import datetime as dt, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, urllib.request, urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import dash, dash_demo
@@ -118,6 +118,27 @@ with tr.open("a") as f:
         f.write(json.dumps({"type": "assistant", "timestamp": dash.iso(dash.utcnow()),
                             "message": {"id": "msg_new", "usage": extra}}) + "\n")
 assert dash.collect(A, sources=("orca",))["usage"]["total"]["total"] == tok + 100
+# Subagent transcripts, nested ones too, count for the worker and the program. They never say what the worker itself
+# does, and files outside subagents/, links and odd rows add nothing.
+before = dash.collect(A, sources=("orca",))
+w_before = next(w for w in before["workers"] if w["ticket"] == "ACME-107")
+row = lambda mid: json.dumps({"type": "assistant", "timestamp": dash.iso(dash.utcnow() + dt.timedelta(seconds=5)),
+                              "message": {"id": mid, "stop_reason": "end_turn", "usage": extra}}) + "\n"
+for rel, text in (("subagents/agent-1.jsonl", row("sub_1") * 2), ("subagents/nested/agent-2.jsonl", '[1]\n"x"\n' + row("sub_2")),
+                  ("session/subagents/agent-3.jsonl", row("sub_3")), ("session/tool-results/copy.jsonl", row("copied"))):
+    (tr.parent / rel).parent.mkdir(parents=True, exist_ok=True)
+    (tr.parent / rel).write_text(text)
+(tr.parent / "subagents" / "link.jsonl").symlink_to(tr)
+(tr.parent / "subagents" / "gone.jsonl").symlink_to(tr.parent / "missing")
+(tr.parent / "subagents" / "dir.jsonl").mkdir()
+for _ in range(2):  # the second scan reads from the cache
+    after = dash.collect(A, sources=("orca",))
+    w_after = next(w for w in after["workers"] if w["dispatch"] == w_before["dispatch"])
+    assert after["usage"]["total"]["total"] == tok + 400, after["usage"]["total"]
+    assert w_after["tokens"]["total"] == w_before["tokens"]["total"] + 300, w_after["tokens"]
+    assert w_after["motion"] == w_before["motion"], w_after["motion"]
+shutil.rmtree(tr.parent / "subagents")
+shutil.rmtree(tr.parent / "session")
 
 # A failing source records an error and keeps what was there; its timestamp stays at the last success.
 st = dash.collect(B)
