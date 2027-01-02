@@ -288,7 +288,7 @@ for delim, raw in (("$'E\\x4fF'", "E\\x4fF"), ('"E\\OF"', "E\\OF")):
 # A directory is named as one, not as an unreadable file.
 assert bash("skills-sync card /") == "deny" and "names a directory" in reason("skills-sync card /")
 assert "skills-sync card <brief>" in reason(f'{NEW} --prompt "/goal fix X"'), "the deny names the helper"
-# A coordinator's review passes: three rounds and one pass over the last fixes, counted per reviewer kind from the transcript.
+# A coordinator's review passes, counted per reviewer kind from the transcript: none by default, exactly n with REVIEW_ROUNDS: n.
 COORD = "agent-skills:coordinator"
 CODEX = 'OUT=/t/w; codex exec -m m1 -s read-only -o "$OUT/review-{n}.md" - < "$OUT/p.txt" > "$OUT/r.log" 2>&1; echo "exit $?"'
 RUNNER = 'python3 /p/scripts/review.py "$OUT" review "Follow /p/design-check.md"'
@@ -318,26 +318,37 @@ def agent_call(transcript, agent=COORD, args=REVIEWER, **kw):
     return run("Agent", args, "term_me", transcript, agent, **kw)
 
 
-four = [codex(n) for n in range(4)]
+three, four = "REVIEW_ROUNDS: 3", [codex(n) for n in range(4)]
 claude4 = [("Agent", REVIEWER, False)] * 4
-assert bash(CODEX.format(n=4), transcript=session(*four[:3]), agent=COORD) == "none"  # the pass over the last fixes
-for cmd in (CODEX.format(n=5), RUNNER, 'node "/x/codex-companion.mjs" review --wait'):
-    assert bash(cmd, transcript=session(*four), agent=COORD) == "deny", cmd
-assert agent_call(session(*claude4[:3])) == "none"
-assert agent_call(session(*claude4)) == "deny"
+# No line, or a line of 0: the first review by any route is refused.
+for cmd in (CODEX.format(n=1), RUNNER, 'node "/x/codex-companion.mjs" review --wait'):
+    assert bash(cmd, transcript=session(), agent=COORD) == "deny", cmd
+    assert bash(cmd, transcript=session(brief="REVIEW_ROUNDS: 0"), agent=COORD) == "deny", cmd
+    assert bash(cmd, transcript=session(brief="REVIEW_ROUNDS: 1"), agent=COORD) == "none", cmd
+    assert bash(cmd, transcript=session(four[0], brief="REVIEW_ROUNDS: 1"), agent=COORD) == "deny", cmd
+    assert bash(cmd, transcript=session(*four[:2], brief=three), agent=COORD) == "none", cmd
+    assert bash(cmd, transcript=session(*four[:3], brief=three), agent=COORD) == "deny", cmd
+assert agent_call(session()) == "deny" and agent_call(session(brief="REVIEW_ROUNDS: 0")) == "deny"
+for cap in (1, 3):  # exactly cap rounds
+    brief = f"REVIEW_ROUNDS: {cap}"
+    assert agent_call(session(*claude4[:cap - 1], brief=brief)) == "none", cap
+    assert agent_call(session(*claude4[:cap], brief=brief)) == "deny", cap
 # The two reviewers of one round are two kinds; two of one kind in one message are one round.
-assert agent_call(session(*four)) == "none"
-assert agent_call(session(*[("Agent", REVIEWER, False, "ok", f"m{i // 2}") for i in range(6)])) == "none"
+assert agent_call(session(*four, brief=three)) == "none"
+pairs = [("Agent", REVIEWER, False, "ok", f"m{i // 2}") for i in range(6)]
+assert agent_call(session(*pairs[:4], brief=three)) == "none" and agent_call(session(*pairs, brief=three)) == "deny"
 # A run that failed or was refused is not a pass, and design checks, builds and reading the runner are not reviews.
-assert bash(RUNNER, transcript=session(*four[:3], *[codex(9, error=True)] * 3), agent=COORD) == "none"
+assert bash(RUNNER, transcript=session(*[codex(9, error=True)] * 3, brief="REVIEW_ROUNDS: 1"), agent=COORD) == "none"
 other = [("Bash", {"command": c}, False) for c in (*DESIGN, "cat /p/scripts/review.py", "codex exec --help")] * 2
-assert bash(RUNNER, transcript=session(*other, ("Agent", {"subagent_type": "agent-skills:implementer"}, False)), agent=COORD) == "none"
+assert bash(RUNNER, transcript=session(*other, ("Agent", {"subagent_type": "agent-skills:implementer"}, False),
+                                       brief="REVIEW_ROUNDS: 1"), agent=COORD) == "none"
 for cmd in (*DESIGN, "cat /p/scripts/review.py", "echo 'codex exec -s read-only'"):
     assert bash(cmd, transcript=session(*four), agent=COORD) == "none", cmd
+    assert bash(cmd, transcript=session(), agent=COORD) == "none", cmd  # a cap of 0 refuses no design check
 assert agent_call(session(*claude4), args={"subagent_type": "agent-skills:implementer"}) == "none"
 # The reviewer agent's design check is no review either, and neither is a command that only looks like the runner.
 check = {**REVIEWER, "prompt": "Follow /p/design-check.md, part Check, with ticket /t and design /d"}
-assert agent_call(session(("Agent", check, False), *claude4[:3])) == "none"
+assert agent_call(session(("Agent", check, False), brief="REVIEW_ROUNDS: 1")) == "none" and agent_call(session(), args=check) == "none"
 assert agent_call(session(*claude4), args=check) == "none"
 for cmd in ("python3 preview.py --port 8000", 'echo "python3 /p/scripts/review.py /tmp review x"', "codex exec - < $OUT/p-design-check.txt",
             "codex exec 'Read /tmp/design-check.md and follow it'", "codex exec -s read-only -o result.md - < design-check.md",
@@ -359,8 +370,8 @@ assert agent_call(odd) == "deny"  # an odd record is skipped alone
 assert agent_call(session(*claude4), agent=None) == "none"
 assert agent_call(f"{HOME}/missing.jsonl") == "none" and agent_call(None) == "none"
 # The ticket's brief or the lead's mail sets another cap, the last one wins; the coordinator's own text does not.
-assert agent_call(session(*claude4, brief="x\nREVIEW_ROUNDS: 4\ny")) == "none"
-assert agent_call(session(*claude4[:2], brief="REVIEW_ROUNDS: 1")) == "deny"
+assert agent_call(session(*claude4, brief="x\nREVIEW_ROUNDS: 5\ny")) == "none"
+assert agent_call(session(("Bash", {"command": f"{CHECK} --terminal term_me"}, False, "REVIEW_ROUNDS: 0"), brief=three)) == "deny"
 mail = ("Bash", {"command": f"{CHECK} --terminal term_me"}, False, "REVIEW_ROUNDS: 5")
 assert agent_call(session(*claude4, mail)) == "none"
 ask = "orca orchestration ask --resume m --wait"
@@ -370,10 +381,11 @@ for cmd, text in ((f"{CHECK} --terminal term_me --json", json.dumps({"body": "Ap
     assert agent_call(session(*claude4, ("Bash", {"command": cmd}, False, text))) == "none", (cmd, text)
 for text in ('Does "REVIEW_ROUNDS: 8" work?', "[" * 1100 + "]" * 1100, json.dumps({"body": 'Does "REVIEW_ROUNDS: 8" work?'})):
     assert agent_call(session(*claude4, ("Bash", {"command": ask}, False, text))) == "deny", text
-assert agent_call(session(*claude4, brief="Does REVIEW_ROUNDS: 8 work?")) == "deny"  # a mention is not the line
+assert agent_call(session(brief="Does REVIEW_ROUNDS: 8 work?")) == "deny"  # a mention is not the line
 assert agent_call(session(*claude4, ("Bash", {"command": "echo REVIEW_ROUNDS: 5"}, False, "REVIEW_ROUNDS: 5"))) == "deny"
 why = agent_call(session(*claude4), field="permissionDecisionReason")
 assert why.startswith("[gate:review-rounds] (agent-skills hooks/guard.py) ") and "REVIEW_ROUNDS: <n>" in why, why
+assert "0 rounds by default" in why and "`REVIEW_ROUNDS: 1` without re-review" in why, why
 wired = json.loads((HERE / "hooks.json").read_text())["hooks"]["PreToolUse"]
 assert any("guard.py" in h["command"] and "Agent" in w["matcher"].split("|") for w in wired for h in w["hooks"])
 print("guard: all pass")
